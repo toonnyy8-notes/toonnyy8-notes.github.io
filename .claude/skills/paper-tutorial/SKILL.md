@@ -42,7 +42,8 @@ prompt 檔中的 `{ID}`（資料庫編號）、`{ARXIV}`、`{TITLE}`、`{SLUG}`�
    - 完成條件：GO。
 4. **建構**
    - SendMessage 讓 Elephant 依 `prompts/build.md` 建構 `{DIR}/build/index.html`。
-   - 完成條件：`?test` 全數通過、impeccable 0 項，且 Elephant 回報 LO 自檢通過。
+   - 視覺自審採 `prompts/build.md` 第 3 項的 award-tier 迴圈（OBJECTIVE／CHECK／LOOP prompt 原文記錄在該處），8 個 CHECK 維度逐項比對 Awwwards／Webby／FWA，有差距就修補再重跑，直到沒有可見的改進空間。
+   - 完成條件：`?test` 全數通過、impeccable 0 項、視覺迴圈收斂，且 Elephant 回報 LO 自檢通過。
 5. **成品驗收**
    - 執行 `python3 .claude/skills/paper-tutorial/scripts/extract_page_text.py {DIR}`。它產生 `{DIR}/accept/page.txt`（已移除答案框）與 `questions.txt`。
    - 派 Haiku 驗收，對照 `design.md` 的參考答案逐題評分。
@@ -70,6 +71,6 @@ prompt 檔中的 `{ID}`（資料庫編號）、`{ARXIV}`、`{TITLE}`、`{SLUG}`�
 | 理解檢查與就緒檢查各一隻 Haiku | 合併成修訂後的一次 readiness | 第一輪理解檢查的歧義清單與教學審查重疊 |
 | 忠實度審查從頭重推所有數值 | 先執行 Elephant 的 `verify/` 腳本，再抽查 | 試點重推花費最多 token，結果與腳本一致 |
 | 建構後驗收才發現正文沒寫出答案，多一輪修補 | 建構時要求每個 LO 的參考答案寫進正文，Elephant 自行跑 `extract_page_text.py` 自檢 | 試點 3 題部分正確全因答案只在圖表或答案框中 |
-| 每篇重新設計版面，截圖迴圈 3 輪 | 沿用 `tutorials/prediction-targets-k-diff.html` 的版面外殼（tokens、導覽、章節目錄、plate、callout、selfTest），截圖迴圈最多 1 輪，只看新元件與 390px | 版面已通過 award-tier 迴圈與 impeccable |
+| 每篇重新設計版面，截圖迴圈 3 輪 | 沿用 `tutorials/prediction-targets-k-diff.html` 的版面外殼（tokens、導覽、章節目錄、plate、callout、selfTest），版面外殼不重做；新元件與整頁仍跑 award-tier 視覺迴圈直到收斂（見 `prompts/build.md` 第 3 項） | 版面外殼已通過 award-tier 迴圈與 impeccable；2026-11-29 依 jh3168 要求恢復每篇的視覺迴圈 |
 | 協調者手動抽文字、併筆記、改建置腳本 | `scripts/` 三支輔助腳本 | 減少協調者的 context 與出錯機會 |
 | 各階段依序等待、逐階段回報 | 筆記與設計平行、多篇管線平行，只在三個時點回報 | 等待時間大多花在串行 |
