@@ -141,6 +141,7 @@
    - [DeepCrossAttention: Supercharging Transformer Residual Connections](https://arxiv.org/abs/2502.06785)（ICML 2025；[Google Research 部落格](https://research.google/blog/supercharging-transformer-residual-connections/)；以跨層動態路由與 depth-wise cross-attention 取代殘差連接的等權相加）
    - [Unlocking the Power of Loops in Pretrained LLMs with Loop Residuals（LoopRes）](https://arxiv.org/abs/2611.31094)（NUS；[code](https://github.com/NUS-HPC-AI-Lab/LoopRes)；把預訓練 LLM 微調成 looped Transformer，以 Attention Residuals＋loop-aware key＋殘差窗口讓各 loop 直接讀取先前 loop 輸出）
    - [Give the Drafter a Second Chance to Guess: Parallel Reconsideration for Speculative Decoding](https://arxiv.org/abs/2611.05724)（Google；EAGLE drafter 在不確定位置平行多跑一次 forward 修正猜測，接受長度 +5.3–10.2%）
+   - [Gated Delta Networks: Improving Mamba2 with Delta Rule（Gated DeltaNet）](https://arxiv.org/abs/2412.06464)（ICLR 2025；NVIDIA／MIT；[code](https://github.com/NVlabs/GatedDeltaNet)；在 delta rule 上加 Mamba2 式資料依賴衰減 α_t，gating 負責清記憶、delta rule 負責精準改寫，並有 SWA／Mamba2 混合版 H1／H2）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
