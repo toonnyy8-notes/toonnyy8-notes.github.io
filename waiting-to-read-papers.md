@@ -143,6 +143,7 @@
    - [Unlocking the Power of Loops in Pretrained LLMs with Loop Residuals（LoopRes）](https://arxiv.org/abs/2611.31094)（NUS；[code](https://github.com/NUS-HPC-AI-Lab/LoopRes)；把預訓練 LLM 微調成 looped Transformer，以 Attention Residuals＋loop-aware key＋殘差窗口讓各 loop 直接讀取先前 loop 輸出）
    - [Give the Drafter a Second Chance to Guess: Parallel Reconsideration for Speculative Decoding](https://arxiv.org/abs/2611.05724)（Google；EAGLE drafter 在不確定位置平行多跑一次 forward 修正猜測，接受長度 +5.3–10.2%）
    - [Gated Delta Networks: Improving Mamba2 with Delta Rule（Gated DeltaNet）](https://arxiv.org/abs/2412.06464)（ICLR 2025；NVIDIA／MIT；[code](https://github.com/NVlabs/GatedDeltaNet)；在 delta rule 上加 Mamba2 式資料依賴衰減 α_t，gating 負責清記憶、delta rule 負責精準改寫，並有 SWA／Mamba2 混合版 H1／H2）
+   - [Mixture-of-Loops Transformer（MoLT）](https://arxiv.org/abs/2611.34923)（HUST／ByteDance Seed；[code](https://github.com/hustvl/MoLT)；looped Transformer 圈間改傳 KV 記憶（MoLA），loop KV＋loop forcing 支援單次走訪的 MoL decoding；U-MoLT 在 400B tokens 對 OLMo3 達 1.7× token 效率，但訓練 FLOPs 約 2×）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
