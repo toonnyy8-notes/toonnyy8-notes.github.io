@@ -93,6 +93,7 @@
    - [SIGReg tutorial](https://rezabyt.github.io/blogposts/sigreg-tutorial.html)
    - [SADL: On the Demand-Supply Geometry of Representation Collapse](https://arxiv.org/abs/2611.21596)（JEPA 的表徵崩塌；實驗含 LeWorldModel 與 INTACT；[X 討論串](https://x.com/DavidSunok47/status/2123394363124523226)）
    - [bispectrum: Selective G-Bispectra Made Practical](https://arxiv.org/abs/2605.07270)（NeurIPS 2026；[專案頁](https://johmathe.github.io/bispectrum/)；選擇性 G-bispectrum 的對稱不變特徵 PyTorch 函式庫）
+   - [Sparse-Change JEPA: Learning What an Action Does When Little of the Scene Moves](https://happyfox.dev/blog/sparse-change-jepa/)（部落格；JEPA world model 預測器以描述長度推得的 gate 只更新會變的 token、其餘照抄，32 步規劃成功率 47.5% → 94.5%）
 
 7. 資料篩選、合成資料與資料效率
    - [Achieving 10,000x training data reduction with high-fidelity labels](https://research.google/blog/achieving-10000x-training-data-reduction-with-high-fidelity-labels/)（Google Research）
