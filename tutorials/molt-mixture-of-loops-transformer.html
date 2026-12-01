@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixture-of-Loops Transformer</title>
+<meta name="description" content="圖解 MoLT：迴圈 Transformer 在迴圈之間傳遞鍵與值（KV），以嚴格前綴記憶讓每個新 token 解碼時只需一次遍歷共享層堆疊。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Noto+Serif+TC:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<style>
+/* Layout: editorial reading column (≤700px) beside a sticky contents rail; each
+   interactive figure sits on a wider "plate". One accent colour; two figure-only
+   series colours (parallel / perpendicular mode). */
+:root{
+  --bg:#F6F4EE;--surface:#FFFFFF;--surface-2:#EEEBE3;--ink:#1D1C19;--ink-2:#57534B;--ink-3:#67635A;
+  --line:#DCD7CB;--accent:#B4532A;--accent-soft:#F3E2D8;--c-par:#3F6E8C;--c-perp:#6B7A3A;
+  --shadow:0 4px 16px rgba(0,0,0,.15);
+  --f-display:"Newsreader","Noto Serif TC","Songti TC","PMingLiU",Georgia,serif;
+  --f-cjk:"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif;
+  --f-body:"IBM Plex Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.2,0,0,1);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#161513;--surface:#1F1E1B;--surface-2:#2A2925;--ink:#EEEBE4;--ink-2:#B5B0A5;--ink-3:#9C978C;
+    --line:#36342F;--accent:#E58C66;--accent-soft:#3B2820;--c-par:#8DB4D3;--c-perp:#A9BC7C;
+    --shadow:0 4px 16px rgba(0,0,0,.5);color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161513;--surface:#1F1E1B;--surface-2:#2A2925;--ink:#EEEBE4;--ink-2:#B5B0A5;--ink-3:#9C978C;
+  --line:#36342F;--accent:#E58C66;--accent-soft:#3B2820;--c-par:#8DB4D3;--c-perp:#A9BC7C;
+  --shadow:0 4px 16px rgba(0,0,0,.5);color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.8 var(--f-body);padding-bottom:72px}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+
+/* app bar */
+.appbar{position:sticky;top:0;z-index:50;height:64px;background:color-mix(in oklab,var(--bg) 86%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:box-shadow 160ms var(--ease)}
+.appbar.raised{box-shadow:0 1px 0 var(--line)}
+.appbar-in{max-width:1240px;margin:0 auto;height:64px;padding:0 24px;display:flex;align-items:center;gap:16px}
+.appbar .no{font:500 13px/1 var(--f-mono);color:var(--ink-3);white-space:nowrap}
+.appbar .ttl{font:600 15px/1.3 var(--f-cjk);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon-btn{width:44px;height:44px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;transition:background 160ms var(--ease)}
+.icon-btn:hover{background:var(--surface-2)}
+.icon-btn svg{width:20px;height:20px}
+
+/* shell */
+.shell{max-width:1240px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:minmax(0,1fr);gap:48px}
+@media (min-width:1024px){.shell{grid-template-columns:200px minmax(0,1fr)}}
+.toc{display:none}
+@media (min-width:1024px){
+  .toc{display:block;position:sticky;top:88px;align-self:start;max-height:calc(100vh - 110px);overflow:auto;padding:8px 0}
+  .toc ol{list-style:none;margin:0;padding:0}
+  .toc a{display:grid;grid-template-columns:28px 1fr;gap:6px;padding:7px 10px;border-radius:10px;color:var(--ink-2);text-decoration:none;font-size:13px;line-height:1.45;transition:background 160ms var(--ease),color 160ms var(--ease)}
+  .toc a:hover{background:var(--surface-2);color:var(--ink)}
+  .toc a .n{font:500 12px/1.6 var(--f-mono);color:var(--ink-3)}
+  .toc a.on{background:var(--accent-soft);color:var(--ink)}
+  .toc a.on .n{color:var(--accent)}
+}
+.tocbar{position:sticky;top:64px;z-index:40;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.tocbar::-webkit-scrollbar{display:none}
+.tocbar a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font:500 13px/1 var(--f-body);color:var(--ink-2);text-decoration:none}
+.tocbar a.on{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+@media (min-width:1024px){.tocbar{display:none}}
+main{min-width:0}
+
+/* prose */
+.prose{max-width:700px}
+.prose p{margin:0 0 1.1em}
+.prose ul,.prose ol{margin:0 0 1.2em;padding-left:1.3em}
+.prose li{margin:.3em 0}
+h1,h2,h3{font-family:var(--f-display);font-weight:600;letter-spacing:-.005em;margin:0}
+h2{font-family:var(--f-cjk);font-size:32px;line-height:1.3;margin:0 0 20px;max-width:700px}
+h3{font-family:var(--f-cjk);font-size:20px;line-height:1.45;margin:40px 0 12px}
+section.ch{padding:96px 0 24px;border-top:1px solid var(--line);scroll-margin-top:72px}
+section.ch:first-of-type{border-top:0}
+.ch-num{font:500 13px/1 var(--f-mono);color:var(--accent);letter-spacing:.06em;margin-bottom:14px}
+.tag{display:inline-block;font:500 12px/1 var(--f-body);color:var(--ink-3);border:1px solid var(--line);border-radius:999px;padding:4px 8px;margin:0 4px;vertical-align:2px;white-space:nowrap}
+.note{font-size:15px;color:var(--ink-2)}
+.eq{display:flex;align-items:center;gap:12px;margin:8px 0 22px;max-width:700px}
+.eq-m{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden}
+.eq-n{font:500 12px/1 var(--f-mono);color:var(--ink-3);white-space:nowrap}
+.katex-display{margin:.4em 0;overflow-x:auto;overflow-y:hidden;padding:4px 0}
+.katex{font-size:1.06em}
+.read{font-size:15px;color:var(--ink-2);margin:20px 0 0}
+.read a{font-weight:500}
+.callout{max-width:760px;margin:24px 0 28px;padding:22px 24px;border:1px solid color-mix(in oklab,var(--accent) 55%,var(--line));border-radius:16px;background:var(--accent-soft)}
+.callout .ct{margin:0 0 14px;font:600 17px/1.45 var(--f-cjk)}
+.callout .cv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 14px}
+.callout .cv>div{background:var(--surface);border-radius:10px;padding:12px 14px}
+.callout .num{display:block;font:500 28px/1.1 var(--f-mono);color:var(--accent);margin-bottom:6px}
+.callout .cl{font-size:13px;line-height:1.5;color:var(--ink-2)}
+.callout>p:last-child{margin:0;font-size:15px;line-height:1.75}
+.pair{display:grid;grid-template-columns:1fr;gap:16px;max-width:700px;margin:8px 0 24px}
+@media (min-width:640px){.pair{grid-template-columns:1fr 1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.card h3{margin:0 0 6px;font:600 16px/1.4 var(--f-cjk)}
+.card p{margin:0;font-size:15px;color:var(--ink-2)}
+.card .k{font:500 12px/1 var(--f-mono);color:var(--ink-3);margin-bottom:10px;display:block}
+.card .k{display:flex;align-items:center;gap:8px}.card .k::before{content:"";width:22px;border-top:2px solid var(--c-par)}.card.perp .k::before{border-top:2px dashed var(--c-perp)}
+
+/* tables */
+.tscroll{overflow-x:auto;max-width:100%;margin:8px 0 24px;padding:4px;border:1px solid var(--line);border-radius:16px;background:var(--surface);
+  background-image:linear-gradient(to right,var(--surface),var(--surface)),linear-gradient(to left,var(--surface),var(--surface)),linear-gradient(to right,rgba(0,0,0,.08),transparent),linear-gradient(to left,rgba(0,0,0,.08),transparent);
+  background-position:left,right,left,right;background-repeat:no-repeat;background-size:24px 100%,24px 100%,12px 100%,12px 100%;background-attachment:local,local,scroll,scroll}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
+caption{caption-side:top;text-align:left;padding:14px 16px 4px;font:500 13px/1.4 var(--f-body);color:var(--ink-3)}
+th,td{padding:10px 16px;text-align:left;border-top:1px solid var(--line);vertical-align:top}
+thead th{border-top:0;font-weight:600;color:var(--ink-2);font-size:13px}
+td.num,th.num{font-family:var(--f-mono);font-size:14px;text-align:right;white-space:nowrap}
+tr.hl td{background:var(--accent-soft)}
+.prose .tscroll{max-width:700px}
+@media (max-width:479px){
+  table.stack thead{display:none}
+  table.stack tr{display:block;border-top:1px solid var(--line);padding:10px 16px}
+  table.stack td{display:grid;grid-template-columns:7.5em 1fr;gap:8px;border:0;padding:3px 0}
+  table.stack td::before{content:attr(data-h);color:var(--ink-3);font-size:13px}
+  table.stack td:first-child{font-weight:600;display:block}
+  table.stack td:first-child::before{content:none}
+}
+
+/* checks */
+details.check{max-width:700px;margin:28px 0 0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+details.check>summary{cursor:pointer;list-style:none;padding:14px 20px;min-height:44px;font:500 15px/1.4 var(--f-body);display:flex;align-items:center;gap:10px}
+details.check>summary::-webkit-details-marker{display:none}
+details.check>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--ink-3);border-bottom:2px solid var(--ink-3);transform:rotate(-45deg);transition:transform 160ms var(--ease)}
+details.check[open]>summary::before{transform:rotate(45deg)}
+details.check .qa{padding:0 20px 18px;font-size:15px}
+details.check .q{font-weight:600;margin:12px 0 4px}
+details.check .a{color:var(--ink-2);margin:0;padding-left:12px;border-left:2px solid var(--accent-soft)}
+
+/* hero */
+.hero{padding:72px 0 40px}
+.eyebrow{font:500 13px/1.6 var(--f-mono);color:var(--ink-3);letter-spacing:.04em;margin-bottom:24px}
+.eyebrow b{color:var(--accent);font-weight:500}
+.hero h1{font-family:var(--f-cjk);font-weight:700;font-size:clamp(32px,6.2vw,64px);line-height:1.18;letter-spacing:-.01em;max-width:15em}
+.hero h1 .lat{font-family:var(--f-display);font-weight:600}
+.dek{font-size:20px;line-height:1.65;color:var(--ink-2);max-width:640px;margin:24px 0 8px}
+.byline{font-size:15px;color:var(--ink-3);margin:0 0 40px}
+.facts{display:grid;grid-template-columns:1fr;gap:16px;margin:40px 0 28px}
+@media (min-width:768px){.facts{grid-template-columns:repeat(3,1fr)}}
+.fact{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 22px 24px}
+.fact .n{font:500 12px/1 var(--f-mono);color:var(--accent);display:block;margin-bottom:12px}
+.fact p{margin:0;font-size:15px;line-height:1.75}
+.links{display:flex;flex-wrap:wrap;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 15px/1 var(--f-body);text-decoration:none;cursor:pointer;transition:background 160ms var(--ease),border-color 160ms var(--ease)}
+.btn:hover{background:var(--surface-2)}
+.btn.fill{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .btn.fill{color:#1C0F0A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.fill{color:#1C0F0A}}
+.btn.fill:hover{background:color-mix(in oklab,var(--accent) 88%,#000)}
+
+/* k axis (HTML so labels keep their size) */
+.kaxis{position:relative;margin:8px 0 0;padding:0 8px}
+.kx-track{position:relative;height:56px}
+.kx-line{position:absolute;left:0;right:0;bottom:30px;height:2px;background:var(--ink)}
+.kx-tick{position:absolute;bottom:0;transform:translateX(-50%);text-align:center;font:500 13px/1.2 var(--f-mono);color:var(--ink-2);white-space:nowrap}
+.kx-tick::before{content:"";position:absolute;left:50%;bottom:24px;width:2px;height:12px;background:var(--ink);transform:translateX(-50%)}
+.kx-tick b{font-family:var(--f-display);font-style:italic;font-size:17px;color:var(--ink);font-weight:600}
+.kx-tick.l{transform:none;text-align:left}.kx-tick.l::before{left:0;transform:none}
+.kx-tick.r{transform:translateX(-100%);text-align:right}.kx-tick.r::before{left:auto;right:0;transform:none}
+.kx-mark{position:absolute;bottom:31px;width:0}
+.kx-dot{position:absolute;left:-6px;bottom:-6px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:2px solid var(--ink-2)}
+.kx-mark.acc .kx-dot{background:var(--accent);border-color:var(--accent)}
+.kx-stem{position:absolute;left:-.5px;bottom:6px;width:1px;background:var(--ink-3)}
+.kx-lab{position:absolute;z-index:2;white-space:nowrap;font:500 13px/1.3 var(--f-body);color:var(--ink);background:var(--bg);padding:2px 6px;border-radius:6px}
+.plate .kx-lab{background:var(--surface)}
+.kx-lab .v{font-family:var(--f-mono);color:var(--accent)}
+.kx-lab.c{transform:translateX(-50%)}.kx-lab.r{transform:translateX(calc(-100% + 8px))}.kx-lab.l{transform:translateX(-8px)}
+
+/* plates */
+.plate{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;margin:32px 0 8px;max-width:960px;transition:border-color 240ms var(--ease),box-shadow 240ms var(--ease)}
+.plate:focus-within{border-color:color-mix(in oklab,var(--accent) 45%,var(--line));box-shadow:0 0 0 4px var(--accent-soft)}
+.plate-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:6px}
+.plate-h .id{font:500 12px/1 var(--f-mono);color:var(--accent);letter-spacing:.06em}
+.plate-h h3{margin:0;font:600 18px/1.4 var(--f-cjk)}
+.plate-lead{font-size:15px;color:var(--ink-2);margin:0 0 18px;max-width:720px}
+.pg{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+@media (min-width:768px){.pg.two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}.pg.side{grid-template-columns:minmax(0,1fr) 260px}}
+.fig{min-width:0;width:100%}
+.fig svg{display:block;max-width:100%;height:auto;overflow:visible}
+.plate-f{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;line-height:1.6;color:var(--ink-3)}
+.ctl{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ctl-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lbl{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:500 13px/1.4 var(--f-body);color:var(--ink-2)}
+.lbl output{font:500 14px/1 var(--f-mono);color:var(--ink)}
+.rng{display:flex;flex-direction:column;gap:2px;min-height:44px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px;background:transparent;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:var(--line)}
+input[type=range]::-moz-range-track{height:4px;border-radius:999px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);margin-top:-8px;border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent);transition:transform 160ms var(--ease)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 5px var(--accent)}
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.seg button{min-height:38px;min-width:44px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font:500 13px/1.2 var(--f-body);cursor:pointer;transition:background 160ms var(--ease),color 160ms var(--ease)}
+.seg button:hover{background:var(--surface-2)}
+.seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--ink)}
+.chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:500 13px/1 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.chip:hover{background:var(--surface-2)}
+.chip[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.small-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 13px/1 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.small-btn:hover{background:var(--surface-2)}
+.small-btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .small-btn.pri{color:#1C0F0A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .small-btn.pri{color:#1C0F0A}}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;color:var(--ink-2);cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+.readout{font:400 13px/1.7 var(--f-mono);color:var(--ink-2);background:var(--surface-2);border-radius:10px;padding:10px 14px;margin:0}
+.readout b{color:var(--ink);font-weight:500}
+.readout .acc{color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink-2);margin:10px 0 0}
+.lg{display:inline-flex;align-items:center;gap:8px}
+.lg::before{content:"";width:22px;height:0;border-top:2px solid var(--ink)}
+.lg.par::before{border-top:2px solid var(--c-par)}
+.lg.perp::before{border-top:2px dashed var(--c-perp)}
+.lg.acc::before{border-top:3px solid var(--accent)}
+.lg.tot::before{border-top:3px solid var(--ink)}
+.lg.ref::before{border-top:2px dashed var(--ink-3)}
+.lg.npar::before{border-top:2px dashed var(--c-par);border-top-style:dashed}
+.lg.dot::before{border-top:2px dotted var(--c-perp)}
+.lg.pt::before{width:10px;height:10px;border:2px solid var(--ink);border-radius:50%}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.steps button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px 0 6px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:500 13px/1.2 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.steps button .s{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--surface-2);font:500 12px/1 var(--f-mono)}
+.steps button[aria-pressed=true]{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.steps button[aria-pressed=true] .s{background:var(--accent);color:var(--surface)}
+.cap{font-size:14px;color:var(--ink-2);margin:12px 0 0;line-height:1.65}
+.hide{display:none!important}
+
+/* svg */
+svg text{font-family:var(--f-body)}
+svg .tk{font:400 12px var(--f-mono);fill:var(--ink-3)}
+svg .al{font:500 13px var(--f-body);fill:var(--ink-2)}
+svg .lab{font:500 13px var(--f-body);fill:var(--ink)}
+svg .labm{font:500 13px var(--f-mono);fill:var(--ink)}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .axl{stroke:var(--ink-3);stroke-width:1}
+svg .manifold{stroke:var(--ink);stroke-width:2.5}
+svg .faint{stroke:var(--line);stroke-width:1}
+svg .pt{fill:var(--ink-3);opacity:.45}
+svg .par{stroke:var(--c-par);stroke-width:2.5;fill:none}
+svg .par-f{fill:var(--c-par)}
+svg .perp{stroke:var(--c-perp);stroke-width:2.5;fill:none}
+svg .perp-f{fill:var(--c-perp)}
+svg .acc{stroke:var(--accent);stroke-width:3;fill:none}
+svg .acc-f{fill:var(--accent)}
+svg .ink{stroke:var(--ink);stroke-width:2;fill:none}
+svg .ink-f{fill:var(--ink)}
+svg .tot{stroke:var(--ink);stroke-width:3;fill:none}
+svg .ref{stroke:var(--ink-3);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+svg .dash{stroke-dasharray:6 5}
+svg .dot{stroke-dasharray:1.5 4;stroke-linecap:round}
+svg .proj{stroke:var(--ink-3);stroke-width:1.2;stroke-dasharray:3 3;fill:none}
+svg .fillp{fill:var(--c-perp);opacity:.16}
+svg .filla{fill:var(--accent);opacity:.18}
+svg .cur{stroke:var(--ink-3);stroke-width:1;stroke-dasharray:2 3}
+svg .hollow{fill:var(--surface);stroke:var(--ink);stroke-width:2}
+svg .kdot{fill:var(--accent)}
+
+/* algorithm grid */
+.algo{padding:4px;max-width:860px;border:1px solid var(--line);border-radius:16px;background:var(--surface);overflow:hidden;margin:16px 0 24px}
+.algo .row{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line)}
+.algo .row:first-child{border-top:0}
+.algo .row.hd{background:var(--surface-2);font:500 12px/1 var(--f-mono);color:var(--ink-3)}
+.algo .row.hd>div{padding:10px 16px}
+.algo .row>code{display:block;padding:10px 16px 2px;font:400 13px/1.6 var(--f-mono);color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.algo .ex{padding:0 16px 10px;font-size:14px;line-height:1.6;color:var(--ink-2)}
+.algo .row.hd .ex-h{display:none}
+@media (min-width:768px){
+  .algo .row{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
+  .algo .row>code{padding:10px 16px;border-right:1px solid var(--line)}
+  .algo .ex{padding:10px 16px}
+  .algo .row.hd .ex-h{display:block}
+}
+
+/* timeline */
+.tl-ctl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 16px}
+.tl-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tl-nav{display:flex;gap:8px}
+.rail{overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 16px;scrollbar-width:thin}
+.rail-track{display:flex;gap:14px;width:max-content}
+.ev{scroll-snap-align:start;width:260px;flex:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:8px;transition:opacity 240ms var(--ease)}
+.ev.me{border:2px solid var(--accent)}
+.ev.dim{opacity:.35}
+.ev .yr{font:500 13px/1 var(--f-mono);color:var(--ink-3)}
+.ev .grp{align-self:flex-start;font:500 12px/1 var(--f-body);padding:5px 8px;border-radius:6px;background:var(--surface-2);color:var(--ink-2)}
+.ev.me .grp{background:var(--accent);color:var(--surface)}
+.ev h3{margin:0;font:600 15px/1.45 var(--f-body)}
+.ev .who{font-size:13px;color:var(--ink-3)}
+.ev p{margin:0;font-size:14px;line-height:1.6;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ev .lk{margin-top:auto;display:flex;gap:14px;font-size:13px;font-weight:500}
+.ev .lk a{min-height:32px;display:inline-flex;align-items:center}
+
+/* reading list, footer */
+.rl{list-style:none;padding:0;margin:0;max-width:700px;counter-reset:rl}
+.rl li{display:grid;grid-template-columns:36px 1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line);counter-increment:rl}
+.rl li::before{content:counter(rl,decimal-leading-zero);font:500 13px/1.9 var(--f-mono);color:var(--ink-3)}
+.rl a{font-weight:500}
+.rl span{display:block;font-size:14px;color:var(--ink-3)}
+footer{max-width:1240px;margin:80px auto 0;padding:32px 24px;border-top:1px solid var(--line);font-size:14px;color:var(--ink-3)}
+footer p{max-width:700px;margin:0 0 8px}
+#pm-bar{position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;gap:8px;font:500 13px/1 'IBM Plex Sans','Noto Sans TC',system-ui,sans-serif}
+#pm-bar a{padding:10px 14px;border-radius:999px;min-height:20px;display:inline-flex;align-items:center;text-decoration:none;box-shadow:var(--shadow)}
+#pm-bar a:first-child{background:var(--ink);color:var(--bg)}
+#pm-bar a:last-child{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+
+@media (max-width:599px){
+  .eq{flex-direction:column;align-items:stretch;gap:0}
+  .eq-n{align-self:flex-end;order:-1}
+  .eq .katex-display>.katex{font-size:.9em}
+}
+@media (max-width:767px){
+  body{font-size:16px}
+  .shell{padding:0 16px}
+  .appbar-in{padding:0 16px}
+  section.ch{padding:64px 0 16px}
+  h2{font-size:26px}
+  .plate{padding:18px 16px;margin-left:-4px;margin-right:-4px}
+  .dek{font-size:18px}
+  footer{padding:32px 16px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
+
+/* ---- No. 611 additions ---- */
+:root{--c-cur:var(--c-par);--c-prev:var(--c-perp)}
+.seg button[aria-checked=true]{background:var(--accent-soft);color:var(--ink)}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.seg button:disabled:hover{background:transparent}
+.ctl-lab{font:500 13px/1.4 var(--f-body);color:var(--ink-2);margin:0 0 6px}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:999px;border:1px solid var(--line);font:500 13px/1 var(--f-body);color:var(--ink-2);background:var(--surface)}
+.badge b{font-family:var(--f-mono);font-weight:500}
+.badge.yes{border-color:color-mix(in oklab,var(--accent) 60%,var(--line));color:var(--ink);background:var(--accent-soft)}
+.gridbox{outline:none;border-radius:12px}
+.gridbox:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.hscroll{overflow-x:auto;position:relative}
+.hscroll.more{-webkit-mask-image:linear-gradient(to right,#000 85%,transparent);mask-image:linear-gradient(to right,#000 85%,transparent)}
+.scroll-hint{font:500 12px/1.4 var(--f-body);color:var(--ink-3);margin:6px 0 0}
+svg .cell{fill:var(--surface);stroke:var(--line);stroke-width:1}
+svg .lv1{fill:color-mix(in oklab,var(--accent) 45%,var(--surface))}
+svg .lv2{fill:color-mix(in oklab,var(--accent) 32%,var(--surface))}
+svg .lv3{fill:color-mix(in oklab,var(--accent) 22%,var(--surface))}
+svg .lv4{fill:color-mix(in oklab,var(--accent) 13%,var(--surface))}
+svg .lv5{fill:color-mix(in oklab,var(--accent) 6%,var(--surface))}
+svg .ok{fill:var(--surface);stroke:var(--ink);stroke-width:1.5}
+svg .hatchc{fill:url(#hatch)}
+svg .sel{fill:none;stroke:var(--accent);stroke-width:3}
+svg .cv{font:500 12px var(--f-mono);fill:var(--ink)}
+svg .ce{font:400 12px var(--f-mono);fill:var(--ink-2)}
+svg .bnd{stroke:var(--ink);stroke-width:2;stroke-dasharray:6 4;fill:none}
+svg .panel{fill:none;stroke:var(--line);stroke-width:1}
+svg .ph{font:600 13px var(--f-body);fill:var(--ink-2)}
+svg .k-seq,svg .k-dcur{fill:var(--c-cur)}
+svg .k-dprev,svg .k-mem{fill:var(--c-prev)}
+svg .k-dec{fill:none;stroke:var(--ink-2);stroke-width:2.5}
+svg .k-off{fill:var(--line)}
+svg .k-q{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
+svg .k-qt{font:600 13px var(--f-mono);fill:var(--accent)}
+svg .k-x{stroke:var(--ink-2);stroke-width:2.5}
+svg .faded{opacity:.35}
+svg .hit{fill:transparent;cursor:pointer}
+svg .blk{fill:var(--surface-2);stroke:var(--ink-3);stroke-width:1}
+svg .blk-e{fill:color-mix(in oklab,var(--c-cur) 16%,var(--surface));stroke:var(--c-cur);stroke-width:1.2}
+svg .blk-d{fill:color-mix(in oklab,var(--c-prev) 16%,var(--surface));stroke:var(--c-prev);stroke-width:1.2}
+.lgk{display:inline-flex;align-items:center;gap:7px}
+.lgk svg{width:16px;height:16px;flex:none}
+.minis{display:grid;grid-template-columns:1fr;gap:16px;max-width:960px;margin:12px 0 24px}
+@media (min-width:880px){.minis{grid-template-columns:repeat(3,1fr)}}
+.mini{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px}
+.mini h3{margin:0 0 4px;font:600 16px/1.4 var(--f-cjk)}
+.mini p{margin:8px 0 0;font-size:14px;line-height:1.65;color:var(--ink-2)}
+.mini .fig svg{width:100%}
+.c3bars{display:flex;flex-direction:column;gap:6px;margin:4px 0 0}
+.bar-row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:10px;align-items:center;font-size:13px;color:var(--ink-2)}
+.bar-track{position:relative;height:24px;border-radius:6px;background:var(--surface-2)}
+.bar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:color-mix(in oklab,var(--c-cur) 70%,var(--surface))}
+.bar-fill.mol{background:color-mix(in oklab,var(--accent) 70%,var(--surface))}
+.bar-val{position:absolute;left:8px;top:0;line-height:24px;font:500 12px var(--f-mono);color:var(--ink)}
+.bar-ref{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed var(--ink)}
+.c4list{display:flex;flex-direction:column;gap:4px;margin:4px 0 0}
+.c4row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;min-height:36px;padding:2px 6px;border-radius:8px;border:1px solid transparent;background:none;color:var(--ink-2);font:400 13px/1.3 var(--f-body);text-align:left;cursor:pointer;width:100%}
+.c4row:hover{background:var(--surface-2)}
+.c4row[aria-checked=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+.c4row.sep{margin-top:10px}
+.c4row .v{font:500 13px var(--f-mono);color:var(--ink);text-align:right}
+.c4track{position:relative;height:18px}
+.c4fill{position:absolute;left:0;top:2px;bottom:2px;border-radius:4px;background:color-mix(in oklab,var(--c-cur) 65%,var(--surface))}
+.c4fill.less{background-color:color-mix(in oklab,var(--accent) 62%,var(--surface));background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M-2 2l4-4M0 8l8-8M6 10l4-4' stroke='%23fff' stroke-opacity='.55' stroke-width='2'/%3E%3C/svg%3E")}
+.c4fill.tr{background:none;border:2px dashed var(--c-cur)}
+.c4dia{position:absolute;top:3px;width:12px;height:12px;margin-left:-6px;transform:rotate(45deg);background:var(--ink);border:2px solid var(--surface)}
+.c4one{position:absolute;top:-6px;bottom:-6px;width:0;border-left:2px dashed var(--ink)}
+.c4axis{position:relative;height:18px;margin-left:calc(9.5em + 10px);margin-right:calc(4.2em + 10px);font:400 12px var(--f-mono);color:var(--ink-3)}
+.c4axis span{position:absolute;transform:translateX(-50%)}
+.tscroll.sticky th:first-child,.tscroll.sticky td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+details.gloss{max-width:700px;margin:28px 0 0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+details.gloss>summary{cursor:pointer;padding:14px 20px;min-height:44px;font:500 15px/1.4 var(--f-body)}
+details.gloss dl{margin:0;padding:0 20px 18px;display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:8px 16px;font-size:14px}
+details.gloss dt{font-weight:600}
+details.gloss dd{margin:0;color:var(--ink-2)}
+details.gloss :target{background:var(--accent-soft)}
+a.g{font-size:12px;vertical-align:super;text-decoration:none;margin-left:1px}
+.def{font-weight:600;color:var(--ink)}
+.diag{max-width:760px;margin:12px 0 24px}
+.diag svg{display:block;width:100%;height:auto}
+.statline{display:flex;flex-wrap:wrap;gap:8px 20px;font:400 13px/1.6 var(--f-mono);color:var(--ink-2)}
+.statline b{color:var(--ink);font-weight:500}
+@media (max-width:767px){.bar-row{grid-template-columns:minmax(0,8.5em) minmax(0,1fr)}.c4row{grid-template-columns:minmax(0,7.5em) minmax(0,1fr) 3.8em}.c4axis{margin-left:calc(7.5em + 10px);margin-right:calc(3.8em + 10px)}details.gloss dl{grid-template-columns:1fr}}
+
+.c1out{display:grid;grid-template-columns:1fr;gap:12px}
+.c1g{grid-template-areas:"fig" "ctl" "out"}.c1g>:first-child{grid-area:fig}.c1g>.ctl{grid-area:ctl}.c1g>.c1out{grid-area:out}
+@media (min-width:768px){.c1g{grid-template-areas:"fig ctl" "out ctl"}}
+@media (min-width:640px){.c1out{grid-template-columns:1fr 1fr}}
+#c3-tab td:first-child{white-space:nowrap}
+.tscroll:not(.wrap) td,.tscroll:not(.wrap) th{white-space:nowrap}
+
+</style>
+</head>
+<body>
+<a class="sr" href="#main">跳到內容</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--surface-2)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--line)" stroke-width="3"/></pattern></defs></svg>
+<header class="appbar" id="appbar"><div class="appbar-in">
+  <span class="no">No. 611</span>
+  <span class="ttl">Mixture-of-Loops Transformer：迴圈之間傳遞 KV</span>
+  <button class="icon-btn" id="theme" type="button" aria-label="切換深色／淺色模式"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-3.14-9.8A9 9 0 0 0 12 3z"/></svg></button>
+</div></header>
+<nav class="tocbar" id="tocbar" aria-label="章節"></nav>
+
+<div class="shell">
+<nav class="toc" aria-label="章節目錄"><ol id="toc"></ol></nav>
+<main id="main">
+
+<!-- S0 ============================================================ -->
+<section class="hero" id="top" data-toc="00" data-tt="摘要">
+  <div class="eyebrow"><b>No. 611</b> · 互動教學 · arXiv 2611.34923 · 2026</div>
+  <h1><span class="lat">Mixture-of-Loops Transformer</span>：迴圈之間傳遞 <span class="lat">KV</span></h1>
+  <p class="dek">這篇論文讓迴圈 Transformer 在迴圈之間傳遞鍵與值，使每個新 token 解碼時只需走一次共享層堆疊。</p>
+  <p class="byline">Lianghui Zhu、Shijie Wang、Xinggang Wang、Jinze Bai、Bo Wang、Xiang Bai（2026）〈Mixture-of-Loops Transformer〉</p>
+  <div class="pg two">
+    <div class="prose">
+      <p>論文提出三個變體。MoLT-KV：每個迴圈從頭開始，只讀前一迴圈在較早位置留下的記憶。U-MoLT：把 MoLT-KV 當成前半段，後半段只負責預測下一個 token。MoLT-R：保留上一迴圈的輸出，並讀它各層的記憶。右圖是 MoLT-KV 中一個查詢能讀到的內容，第 03 節的互動圖會逐格說明。</p>
+    </div>
+    <div class="fig" id="hero-fig"><svg role="img" aria-label="MoLT-KV 的一個查詢：讀本迴圈同一位置的較早層，以及前一迴圈在較早位置的記憶；同一位置被排除"></svg><div class="legend" id="hero-legend"></div></div>
+  </div>
+  <div class="facts">
+    <div class="fact"><span class="n">01 · 傳遞什麼</span><p>迴圈 Transformer 把同一組層重複執行。這篇論文讓迴圈之間傳遞每一層算出的鍵與值（KV），而不只傳遞上一迴圈的輸出向量。</p></div>
+    <div class="fact"><span class="n">02 · 一次遍歷</span><p>MoLT-KV 與 U-MoLT 的迴圈部分（U-MoLT 稱為編碼器）每個迴圈都從 token 嵌入重新開始；從前一迴圈只讀較早位置的記憶，不讀同一位置。因此生成時每個新 token 只需執行一次共享層堆疊。</p></div>
+    <div class="fact"><span class="n">03 · 數字</span><p>7 億參數規模：U-MoLT 用 232.8B token 達到基準 OLMo3 用 400B token 的驗證損失，但每個 token 的訓練計算量是 2.01 倍。約 1.1 億參數（S-size）：U-MoLT 以 MoL-Hybrid-2 排程處理 4,096-token 提示再生成 64 個 token，總時間 996.6 ms，與基準的 1,000.6 ms 相當。</p></div>
+  </div>
+  <div class="links">
+    <a class="btn fill" href="https://arxiv.org/abs/2611.34923">閱讀原文 arXiv ↗</a>
+    <a class="btn" href="../index.html#paper-611">在關聯圖中查看</a>
+    <a class="btn" href="molt-lineage-overview.html">研究筆記總覽</a>
+    <a class="btn" href="https://github.com/hustvl/MoLT">程式碼 ↗</a>
+  </div>
+</section>
+
+<!-- S1 ============================================================ -->
+<section class="ch" id="attention" data-toc="01" data-tt="注意力與 KV cache">
+  <div class="ch-num">01 · 注意力與 KV cache</div>
+  <h2>因果注意力用鍵與值讀取較早位置</h2>
+  <div class="prose">
+    <p>Transformer 語言模型讀入一串 token $x_0,\dots,x_{T-1}$<a class="g" href="#g-x" aria-label="詞彙表">↗</a>（$T$ 是序列長度），在每個位置 $t$ 預測下一個 token $x_{t+1}$。模型由 $L$ 層堆疊而成，層索引寫作 $\ell\in\{0,\dots,L-1\}$。每一層包含一個注意力子層與一個前饋子層（feed-forward network，FFN），本頁把這樣的一層稱為一個<span class="def">區塊</span>。每個子層的輸出會加回它自己的輸入，這條逐層累加的向量稱為<span class="def">殘差流</span>（residual stream）。</p>
+    <p>注意力子層先用三個投影矩陣 $W_Q,W_K,W_V$ 把每個位置的層輸入變成查詢 $q$、鍵 $k$ 與值 $v$。位置 $t$ 的輸出是較早位置的值的加權平均：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$o_t=\sum_{j\le t}\frac{\exp\!\big(h^{-1/2}q_t^\top k_j\big)}{\sum_{j'\le t}\exp\!\big(h^{-1/2}q_t^\top k_{j'}\big)}\;v_j$$</div><span class="eq-n">標準注意力</span></div>
+  <div class="prose">
+    <p>其中 $j$ 是被讀取的位置，$h$ 是每個注意力 head 的向量維度；實際模型有多個 head 各自計算，再把結果串接。只允許 $j\le t$ 的限制稱為因果遮罩（causal mask），它保證預測 $x_{t+1}$ 時看不到未來。</p>
+    <p>生成文字分兩個階段。<span class="def">預填</span>（prefill）一次平行處理整段提示；之後每個<span class="def">解碼步</span>只處理一個新 token。較早位置的 $k_j,v_j$ 不會再改變，所以每一層把它們保存下來，稱為 <span class="def">KV cache</span>；新 token 只需計算自己的一列 $q,k,v$，再讀快取。KV cache 的大小與層數、序列長度成正比，是推論記憶體的主要成本。</p>
+    <p>本頁還會用到兩個標準元件。RMSNorm 把向量除以它的均方根，再乘上可學習的增益，下文記作 $\mathrm{Norm}$。RoPE（rotary position embedding）依位置旋轉 $q$ 與 $k$，使 $q_t^\top k_j$ 只取決於相對位移 $t-j$。</p>
+  </div>
+</section>
+
+<!-- S2 ============================================================ -->
+<section class="ch" id="loops" data-toc="02" data-tt="迴圈 Transformer">
+  <div class="ch-num">02 · 迴圈 Transformer</div>
+  <h2>迴圈 Transformer 重複使用同一組層</h2>
+  <div class="prose">
+    <p>迴圈 Transformer（looped Transformer）把同一組 $L$ 層重複執行 $N$ 次。每次執行稱為一個<span class="def">迴圈</span>（loop），以 $r=1,\dots,N$ 編號；$r>1$ 的迴圈稱為回饋迴圈（feedback loop）。執行一次整個共享堆疊稱為一次<span class="def">遍歷</span>（traversal）。同一迴圈內各層參數不同，但跨迴圈共享，所以 $N$ 個迴圈不增加參數，只增加計算量（Sec. 3.1）。</p>
+    <p>符號：$e(x_t)$ 是 token 嵌入；$X^{r,\ell}_t$ 是第 $r$ 迴圈、位置 $t$ 進入第 $\ell$ 層的殘差流；$z^r=\mathrm{Norm}(X^{r,L})$ 是第 $r$ 迴圈的正規化輸出。</p>
+    <p>標準做法稱為 <span class="def">loop residual</span>：第 1 迴圈從 $X^{1,0}_t=e(x_t)$ 開始，之後每個迴圈把上一迴圈的輸出直接當輸入，$X^{r,0}_t=z^{r-1}_t$。論文的非迴圈基準是 OLMo3 架構；把它以 loop residual 執行 2 次的版本稱為 <span class="def">Loop Model</span>（Table 7 寫作 Loop OLMo3）。在約 1.1 億參數的消融中，2 個迴圈讓預測變好，但每次更新的時間從 494 ms 增為 942 ms（Table 2）。</p>
+  </div>
+  <figure class="diag" style="max-width:480px">
+    <svg viewBox="0 0 360 290" role="img" aria-label="loop residual 的 2 迴圈展開：第 1 迴圈從嵌入開始，輸出 z¹ 成為第 2 迴圈的輸入；兩個迴圈的同一層共用參數">
+      <g font-size="12">
+        <text class="al" x="95" y="16" text-anchor="middle">第 1 迴圈</text><text class="al" x="265" y="16" text-anchor="middle">第 2 迴圈</text>
+        <rect class="blk-e" x="40" y="184" width="110" height="28" rx="6"/><text class="lab" x="95" y="203" text-anchor="middle">層 0</text>
+        <rect class="blk-e" x="40" y="150" width="110" height="28" rx="6"/><text class="lab" x="95" y="169" text-anchor="middle">層 1</text>
+        <rect class="blk-e" x="40" y="116" width="110" height="28" rx="6"/><text class="lab" x="95" y="135" text-anchor="middle">層 2</text>
+        <rect class="blk-e" x="40" y="82" width="110" height="28" rx="6"/><text class="lab" x="95" y="101" text-anchor="middle">層 3</text>
+        <rect class="blk-e" x="210" y="184" width="110" height="28" rx="6"/><text class="lab" x="265" y="203" text-anchor="middle">層 0</text>
+        <rect class="blk-e" x="210" y="150" width="110" height="28" rx="6"/><text class="lab" x="265" y="169" text-anchor="middle">層 1</text>
+        <rect class="blk-e" x="210" y="116" width="110" height="28" rx="6"/><text class="lab" x="265" y="135" text-anchor="middle">層 2</text>
+        <rect class="blk-e" x="210" y="82" width="110" height="28" rx="6"/><text class="lab" x="265" y="101" text-anchor="middle">層 3</text>
+        <g class="cur"><line x1="150" y1="198" x2="210" y2="198"/><line x1="150" y1="164" x2="210" y2="164"/><line x1="150" y1="130" x2="210" y2="130"/><line x1="150" y1="96" x2="210" y2="96"/></g>
+                <line class="ink" x1="95" y1="244" x2="95" y2="214"/><text class="labm" x="95" y="262" text-anchor="middle">e(xₜ)</text>
+        <path class="acc" d="M95 80 V40 H180 V232 H265 V214"/><path class="acc-f" d="M265 213 l-5 9 h10z"/>
+        <text class="labm" x="104" y="58">z¹ₜ</text>
+        <text class="al" x="222" y="250" text-anchor="middle">z¹ₜ 成為第 2 迴圈的輸入</text>
+        <line class="ink" x1="265" y1="80" x2="265" y2="46"/><text class="tk" x="180" y="284" text-anchor="middle">虛線：兩個迴圈的同一層使用同一組參數</text><text class="labm" x="265" y="38" text-anchor="middle">z²ₜ → 預測</text>
+      </g>
+    </svg>
+  </figure>
+  <div class="prose">
+    <p>作者指出 loop residual 有兩個瓶頸（Sec. 1）。第一是<b>表達力</b>：每個迴圈的所有計算都被反覆壓縮進同一條殘差流，造成資訊稀釋（information dilution）與表示退化；中間層的表示也不保留給後續迴圈直接讀取。第二是<b>效率</b>：位置 $t$ 在第 $r$ 迴圈的輸入是它自己在第 $r-1$ 迴圈的輸出，本頁稱為<span class="def">同位置跨迴圈依賴</span>。因此推論時，每個新 token 必須依序跑完所有迴圈；固定 2 迴圈的解碼需要 2 倍的遍歷，也要為每個迴圈各存一份 KV cache。作者因此提出的問題是：迴圈之間應該傳遞什麼？</p>
+    <p class="read">延伸閱讀：<a href="molt-weight-sharing-origins.html">跨層權重共享的起點</a>、<a href="molt-looped-lm-scaling.html">Looped 語言模型的規模化</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">作者認為 loop residual 限制了什麼？為什麼？</p>
+    <p class="a">表達力：反覆壓縮進單一殘差流造成資訊稀釋與表示退化；效率：每個 token 依賴自己上一迴圈的輸出，推論必須依序跑每個迴圈（Sec. 1）。</p>
+  </div></details>
+</section>
+
+<!-- S3 ============================================================ -->
+<section class="ch" id="mola" data-toc="03" data-tt="MoLA">
+  <div class="ch-num">03 · MoLA</div>
+  <h2>MoLA 用一個 softmax 同時讀序列與深度來源</h2>
+  <div class="prose">
+    <p>MoLT 的回答是：在迴圈之間傳遞已經算好的鍵與值（KV），讓後面的層與迴圈選擇性地重用。核心元件是 <span class="def">MoLA</span>（Mixture-of-Loops Attention）。</p>
+    <p>第 $\ell$ 層有自己的投影矩陣 $W^\ell_Q$、$W^\ell_{K,\mathrm{loc}}$、$W^\ell_{V,\mathrm{loc}}$（也就是 01 節的 $W_Q,W_K,W_V$ 加上層標記）。由層輸入算出的 KV 稱為 <span class="def">local KV</span>：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$k^{r,\ell}_{j,\mathrm{loc}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(X^{r,\ell}_jW^\ell_{K,\mathrm{loc}})\big),\qquad v^{r,\ell}_{j,\mathrm{loc}}=X^{r,\ell}_jW^\ell_{V,\mathrm{loc}}$$</div><span class="eq-n">Eq. 3</span></div>
+  <div class="prose">
+    <p>某一層自己在位置 $t$ 的 local KV 稱為它的 <span class="def">own KV</span>。MoLA 把可讀的 KV 分成兩類：<span class="def">序列來源</span> $S$ 沿著位置提供上下文（其他位置 $j$ 的 KV）；<span class="def">深度來源</span> $D$ 提供同一位置 $t$ 在其他層算出的 local KV，使中間層的表示可以被直接讀取。產生 local KV 的層稱為寫入者（writer），讀取它的層稱為讀者（reader）；local KV 在寫入者的注意力更新之前就已算出，保留到最後一個讀者用完為止。符號 $\sqcup$ 表示把 KV 集合串接。查詢與聯合注意力為：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$q^{r,\ell}_t=\mathrm{RoPE}_t\big(\mathrm{Norm}(X^{r,\ell}_tW^\ell_Q)\big),\qquad s(q,k)=h^{-1/2}q^\top k$$</div><span class="eq-n">Eq. 5</span></div>
+  <div class="eq"><div class="eq-m">$$o^{r,\ell}_t=\frac{\sum_{(k,v)\in S^{r,\ell}_t\sqcup D^{r,\ell}_t}\exp\big(s(q^{r,\ell}_t,k)\big)\,v}{\sum_{(k,v)\in S^{r,\ell}_t\sqcup D^{r,\ell}_t}\exp\big(s(q^{r,\ell}_t,k)\big)}$$</div><span class="eq-n">Eq. 5</span></div>
+  <div class="prose">
+    <p>序列 KV 與深度 KV 串接成一個集合，用同一個 softmax 計算權重；論文沒有另外學一個「各迴圈占多少」的閘門，比重完全由查詢與各個 key 的內積決定（沿用 MoDA 的序列–深度聯合正規化）。因為共用 softmax，序列來源與深度來源的 logit 尺度會直接影響兩者分到的權重，所以每個 query head 與 key head 各自做 affine RMS 的 QK 正規化，再套 RoPE。深度 key 保留寫入者當時的正規化與旋轉，讀者直接重用，不再正規化（Sec. 3.2）。<span class="tag">本頁推導</span>深度 KV 都在位置 $t$，查詢也在 $t$；RoPE 只取決於相對位移，位移為 0，所以深度 logit 不受 RoPE 影響。</p>
+    <h3>三個變體各讀哪些 KV</h3>
+    <p>在這個介面上，論文定義三個變體（Fig. 1、Fig. 3）。這裡先用文字說明，完整式子在 04 節。</p>
+    <ul>
+      <li><span class="def">MoLT-R</span>：保留 loop residual（下一迴圈的輸入仍是 $z^{r-1}_t$），另外讀目前迴圈較早層與前一迴圈全部層在位置 $t$ 的 local KV。</li>
+      <li><span class="def">MoLT-KV</span>：每個迴圈都從嵌入重新開始（embedding restart），輸入一律是 $e(x_t)$。上一迴圈的資訊只經由 <span class="def">memory KV</span> 傳入：由前一迴圈輸出 $z^{r-1}_j$ 另以一組投影算出的 KV，而且只讀 $j&lt;t$ 的位置，稱為<span class="def">嚴格前綴</span>（strict prefix）。位置 $t$ 自己的資訊改由目前迴圈在位置 $t$ 的深度 KV（含 own KV）提供。這種回饋形式稱為 <span class="def">loop KV</span>。</li>
+      <li><span class="def">U-MoLT</span>：把迴圈的 MoLT-KV 當作<span class="def">編碼器</span>，後面再接一個不迴圈的<span class="def">解碼器</span>。解碼器只讀由本迴圈輸出 $z^r$ 每層各自投影出的 <span class="def">decoder KV</span>，位置為 $j\le t$；論文 Table 2 稱這種每層獨立投影的方式為 re-proj.。細節在 08 節。</li>
+    </ul>
+    <p>後面反覆出現的目標是 <span class="def">MoL decoding</span>（Mixture-of-Loops decoding，單次遍歷解碼）：生成時每個新 token 只做一次遍歷，從快取讀前綴記憶，不再為同一個 token 跑多個迴圈。它的前提是沒有同位置跨迴圈依賴；06 節證明 loop KV 滿足這個前提，09 節講實際排程。</p>
+    <p>下面的互動圖用到論文 Table 2 的兩組設定。深度來源有四個選項：無；本層（cur. layer，只讀 own KV）；跨層（X layer，加上目前迴圈較早層）；跨迴圈（X loop，再加上前一迴圈全部層）。放置方式有兩種：<span class="def">dense 放置</span>是每一層都用 MoLA；<span class="def">sparse 放置</span>是隔層使用 MoLA，其餘層保留一般因果自注意力。讀數中的 <span class="def">CE</span> 是驗證集上 next-token 預測的交叉熵（cross-entropy），越低越好。</p>
+  </div>
+  <div class="minis" id="minis">
+    <div class="mini"><h3>MoLT-R（跨迴圈）</h3><div class="fig" data-mini="R"><svg role="img" aria-label="MoLT-R 的可見來源"></svg></div><p>讀目前迴圈同一層的較早位置，以及同一位置的較早層與前一迴圈全部層。</p></div>
+    <div class="mini"><h3>MoLT-KV（跨層）</h3><div class="fig" data-mini="KV"><svg role="img" aria-label="MoLT-KV 的可見來源"></svg></div><p>讀前一迴圈輸出在較早位置的 memory KV，以及本迴圈同一位置的層 0 到目前層。</p></div>
+    <div class="mini"><h3>U-MoLT 解碼器</h3><div class="fig" data-mini="UD"><svg role="img" aria-label="U-MoLT 解碼器的可見來源"></svg></div><p>只讀本迴圈輸出 $z^r$ 在 $j\le t$ 的 decoder KV。</p></div>
+  </div>
+
+  <div class="plate" id="c1">
+    <div class="plate-h"><span class="id">C1</span><h3>一個查詢看得到哪些 KV</h3></div>
+    <p class="plate-lead">選一個變體與深度來源；點目前迴圈的格子（或在圖上用方向鍵）移動查詢。上塊是目前迴圈 r，下塊是前一迴圈 r − 1，每塊最上面一列是迴圈輸出 z。</p>
+    <div class="pg side c1g">
+      <div><div class="fig gridbox" id="c1-box" tabindex="0" aria-label="可見來源格線；方向鍵移動查詢的層與位置"><svg role="img" id="c1-svg"></svg></div>
+        <div class="legend" id="c1-legend"></div></div>
+      <div class="ctl">
+        <div><p class="ctl-lab" id="c1-v-l">變體</p><div class="seg" id="c1-v" role="radiogroup" aria-labelledby="c1-v-l"><button data-v="loop">Loop Model</button><button data-v="R">MoLT-R</button><button data-v="KV">MoLT-KV</button><button data-v="UD">U-MoLT 解碼器</button></div></div>
+        <div><p class="ctl-lab" id="c1-d-l">深度來源</p><div class="seg" id="c1-d" role="radiogroup" aria-labelledby="c1-d-l"><button data-v="none">無</button><button data-v="cur">本層</button><button data-v="xlayer">跨層</button><button data-v="xloop">跨迴圈</button></div></div>
+        <div><p class="ctl-lab" id="c1-r-l">迴圈</p><div class="seg" id="c1-r" role="radiogroup" aria-labelledby="c1-r-l"><button data-v="1">r = 1</button><button data-v="2">r &gt; 1</button></div></div>
+        <div class="rng"><label class="lbl" for="c1-l">查詢層 ℓ<output id="c1-lo">2</output></label><input id="c1-l" type="range" min="0" max="3" step="1" value="2"></div>
+        <div class="rng"><label class="lbl" for="c1-t">查詢位置 t<output id="c1-to">3</output></label><input id="c1-t" type="range" min="0" max="5" step="1" value="3"></div>
+        <div class="ctl-row"><button class="small-btn" type="button" id="c1-ex1">LO4 範例：MoLT-R（10）</button><button class="small-btn" type="button" id="c1-ex2">LO4 範例：MoLT-KV（6）</button></div>
+      </div>
+      <div class="c1out"><p class="readout" id="c1-ro"></p><div><div class="badges" id="c1-badges"></div><p class="readout" id="c1-t2" style="margin-top:8px"></p></div></div>
+    </div>
+    <p class="plate-f">L = 4、T = 6（與 Fig. 3 相同）。可見集合依 Sec. 3.1–3.2 的定義計數；兩個徽章對回饋迴圈 r &gt; 1 判定。U-MoLT 解碼器的可見集合與編碼器深度來源無關，編碼器設定只影響徽章與 Table 2 對照列。Table 2 數值為 S-size、3B token 訓練後的最終迴圈 CE。</p>
+    <p class="sr" aria-live="polite" id="c1-live"></p>
+  </div>
+  <div class="prose">
+    <p>以 Fig. 3 的查詢為例（層 $\ell=2$、位置 $t=3$、回饋迴圈 $r>1$、$L=4$）。MoLT-R（含前一迴圈來源，即跨迴圈）讀 <b>10 個</b> KV：目前迴圈第 2 層 $j\le3$ 的 4 個序列 KV、目前迴圈第 0–1 層在位置 3 的 2 個深度 KV、前一迴圈 4 層在位置 3 的 4 個深度 KV。MoLT-KV（full-history 預設，即跨層）讀 <b>6 個</b>：由 $z^{r-1}$ 投影、$j&lt;3$ 的 3 個 memory KV，以及目前迴圈第 0–2 層在位置 3 的 3 個深度 KV（含 own KV）。互動圖中「MoLT-KV＋跨迴圈」也讀 10 個，但那是 Table 2 的延伸消融，不是 MoLT-KV 的預設；它讀前一迴圈同一位置的 KV，因此有同位置跨迴圈依賴，失去 MoL decoding 的資格。</p>
+    <p class="read">延伸閱讀：<a href="molt-attention-across-depth.html">沿深度方向的注意力：MoDA 與 Attention Residuals</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">序列 KV 與深度 KV 如何結合？有沒有迴圈閘門？為什麼要 QK 正規化？</p>
+    <p class="a">串接後用同一個 softmax，$s(q,k)=h^{-1/2}q^\top k$（Eq. 5），沒有獨立學習的閘門；共用 softmax 使兩類來源的相對 logit 尺度影響權重，所以每個 head 做 affine RMS QK 正規化再套 RoPE；深度 key 重用寫入者的正規化與旋轉。</p>
+    <p class="q">Fig. 3 的查詢（層 ℓ = 2、位置 t = 3、r &gt; 1、L = 4）在 MoLT-R（跨迴圈）與 MoLT-KV（跨層）各讀幾個 KV？</p>
+    <p class="a">MoLT-R 10 個：目前迴圈第 2 層 j ≤ 3 共 4、目前迴圈第 0–1 層在 t 共 2、前一迴圈 4 層在 t 共 4；MoLT-KV 6 個：$z^{r-1}$ 投影的 memory KV $j&lt;3$ 共 3、目前迴圈第 0–2 層在 t（含 own）共 3。</p>
+  </div></details>
+</section>
+
+<!-- S4 ============================================================ -->
+<section class="ch" id="feedback" data-toc="04" data-tt="回饋介面">
+  <div class="ch-num">04 · 回饋介面的式子</div>
+  <h2>兩種回饋介面的完整式子</h2>
+  <div class="prose">
+    <p>本節把 03 節的文字規則寫成式子。深度來源中的層索引寫作 $i$（論文用 $k$；本頁改用 $i$，避免與 09 節的預填迴圈數 $k$ 混淆）。</p>
+    <ul>
+      <li>$S_X$：目前迴圈第 $\ell$ 層在 $j\le t$ 的 local KV（MoLT-R 的序列來源）。</li>
+      <li>$D^{<\ell}_{\mathrm{cur}}$：目前迴圈較早層 $i<\ell$ 在位置 $t$ 的 local KV。</li>
+      <li>$D_{\mathrm{cur}}$：目前迴圈 $i\le\ell$ 層在位置 $t$ 的 local KV，含 own KV。</li>
+      <li>$D_{\mathrm{prev}}$：前一迴圈全部 $L$ 層在位置 $t$ 的 local KV。</li>
+      <li>$S_{\mathrm{mem}}$：由前一迴圈輸出 $z^{r-1}_j$ 投影、只在 $j&lt;t$ 的 memory KV。</li>
+      <li>$W^\ell_{K,\mathrm{mem}},W^\ell_{V,\mathrm{mem}}$：第 $\ell$ 層專門產生 memory KV 的鍵、值投影矩陣，與 local KV 的 $W^\ell_{K,\mathrm{loc}},W^\ell_{V,\mathrm{loc}}$ 不同。</li>
+      <li>$\mathrm{FFN}_\ell$：第 $\ell$ 層的前饋子層；$\widehat X^{r,\ell}_t$：注意力更新後、FFN 之前的殘差流。</li>
+    </ul>
+    <p>$\mathrm{MoLA}_\ell(X,S,D)$ 表示：查詢由 $X$ 投影，讀取 $S\sqcup D$，回傳 Eq. 5 的輸出經 head 串接與輸出投影後的結果。MoLT-R（loop residual）為：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$X^{r,0}_t=\begin{cases}e(x_t),&r=1\\ z^{r-1}_t,&r>1\end{cases}$$</div><span class="eq-n">Eq. 1</span></div>
+  <div class="eq"><div class="eq-m">$$\widehat X^{r,\ell}_t=X^{r,\ell}_t+\mathrm{MoLA}_\ell\big(X^{r,\ell}_t,\,S_X,\,D^{<\ell}_{\mathrm{cur}}\sqcup D_{\mathrm{prev}}\big),\quad X^{r,\ell+1}_t=\widehat X^{r,\ell}_t+\mathrm{FFN}_\ell(\widehat X^{r,\ell}_t),\quad z^r=\mathrm{Norm}(X^{r,L})$$</div><span class="eq-n">Eq. 1</span></div>
+  <div class="prose">
+    <p>own KV 已包含在 $S_X$ 中，所以不再加入 $D^{<\ell}_{\mathrm{cur}}$。$D_{\mathrm{prev}}$ 保留前一迴圈各層原本的投影，不從迴圈輸出重新投影；前一迴圈已經完成，所以可以讀比目前讀者更深的層。第 1 迴圈 $D_{\mathrm{prev}}=\varnothing$。MoLT-R 不增加參數。MoLT-KV（loop KV）在回饋迴圈 $r>1$ 為：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$X^{r,0}_t=e(x_t),\qquad \widehat X^{r,\ell}_t=X^{r,\ell}_t+\mathrm{MoLA}_\ell\big(X^{r,\ell}_t,\,S_{\mathrm{mem}},\,D_{\mathrm{cur}}\big)$$</div><span class="eq-n">Eq. 2</span></div>
+  <div class="eq"><div class="eq-m">$$k^{r,\ell}_{j,\mathrm{mem}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(z^{r-1}_jW^\ell_{K,\mathrm{mem}})\big),\qquad v^{r,\ell}_{j,\mathrm{mem}}=z^{r-1}_jW^\ell_{V,\mathrm{mem}},\qquad j&lt;t$$</div><span class="eq-n">Eq. 4</span></div>
+  <div class="prose">
+    <p>FFN 更新與 $z^r$ 的定義同 Eq. 1。第 1 迴圈沒有前一迴圈，改用目前迴圈 $j&lt;t$ 的序列 KV 取代 $S_{\mathrm{mem}}$。從嵌入重新開始去掉了位置 $t$ 的前一迴圈殘差狀態，嚴格前綴把位置 $t$ 排除在記憶之外；兩條規則合起來移除同位置跨迴圈依賴，同時保留跨位置的回饋。</p>
+    <p>兩種回饋介面的差別因此是：loop residual 把上一迴圈的正規化輸出 $z^{r-1}_t$ 直接當成下一迴圈第 0 層的輸入（MoLT-R 另外保留各層 local KV 供讀取）；loop KV 讓每個迴圈從 $e(x_t)$ 重新開始，上一迴圈只經由從 $z^{r-1}$ 投影、位於 $j&lt;t$ 的 memory KV 傳遞（Eq. 1–2）。</p>
+    <p class="read">延伸閱讀：<a href="molt-mola-and-loop-kv.html">MoLT 的核心設計：MoLA、loop KV 與 MoL 解碼</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">loop residual 與 loop KV 各把什麼傳給下一個迴圈？</p>
+    <p class="a">loop residual：上一迴圈正規化輸出 $z^{r-1}_t$ 當作下一迴圈層 0 的輸入（MoLT-R 另保留各層 local KV 供讀取）；loop KV：每個迴圈從 $e(x_t)$ 重新開始，只經由從 $z^{r-1}$ 投影、位於 $j&lt;t$ 的 memory KV 傳遞（Eq. 1–2）。</p>
+  </div></details>
+</section>
+
+<!-- S5 ============================================================ -->
+<section class="ch" id="ablation" data-toc="05" data-tt="消融">
+  <div class="ch-num">05 · 消融</div>
+  <h2>消融：own KV 讓嚴格前綴記憶可用</h2>
+  <div class="prose">
+    <p>論文在 S-size 模型上比較各種設定（Sec. 4.2）：約 1.13 億參數的 OLMo3 式骨幹，寬 768，12 層；以 FineWeb 的 3B token 訓練，2 迴圈模型的兩個迴圈損失權重為 1:1。表中 CE 是最後一個迴圈的驗證 CE。後面章節還會用到 PPL（perplexity），定義為 $\exp(\mathrm{CE})$。</p>
+  </div>
+  <div class="tscroll sticky"><table>
+    <caption>Table 2 摘錄（方法 (1)–(14)；U-MoLT 的 (15)–(32) 見 08 節）。ΔParams 相對同迴圈數的基準</caption>
+    <thead><tr><th>方法</th><th>變體</th><th>深度來源</th><th>放置</th><th class="num">ΔParams (M)</th><th class="num">CE</th><th class="num">更新 (ms)</th></tr></thead>
+    <tbody>
+      <tr><td>(1)</td><td>OLMo3（1 迴圈）</td><td>—</td><td>—</td><td class="num">0.000</td><td class="num">3.318</td><td class="num">494</td></tr>
+      <tr><td>(2)</td><td>Loop Model（2 迴圈）</td><td>—</td><td>—</td><td class="num">0.000</td><td class="num">3.299</td><td class="num">942</td></tr>
+      <tr><td>(3)</td><td>MoLT-R</td><td>跨層</td><td>dense</td><td class="num">0.000</td><td class="num">3.293</td><td class="num">984</td></tr>
+      <tr><td>(4)</td><td>MoLT-R</td><td>跨層</td><td>sparse</td><td class="num">0.000</td><td class="num">3.295</td><td class="num">965</td></tr>
+      <tr><td>(5)</td><td>MoLT-R</td><td>跨迴圈</td><td>dense</td><td class="num">0.000</td><td class="num">3.284</td><td class="num">1,029</td></tr>
+      <tr><td>(6)</td><td>MoLT-R</td><td>跨迴圈</td><td>sparse</td><td class="num">0.000</td><td class="num">3.286</td><td class="num">984</td></tr>
+      <tr><td>(7)</td><td>MoLT-KV</td><td>無</td><td>dense</td><td class="num">+3.540</td><td class="num">3.322</td><td class="num">968</td></tr>
+      <tr><td>(8)</td><td>MoLT-KV</td><td>無</td><td>sparse</td><td class="num">+1.770</td><td class="num">3.310</td><td class="num">954</td></tr>
+      <tr><td>(9)</td><td>MoLT-KV</td><td>本層</td><td>dense</td><td class="num">+3.540</td><td class="num">3.308</td><td class="num">998</td></tr>
+      <tr><td>(10)</td><td>MoLT-KV</td><td>本層</td><td>sparse</td><td class="num">+1.770</td><td class="num">3.296</td><td class="num">973</td></tr>
+      <tr><td>(11)</td><td>MoLT-KV</td><td>跨層</td><td>dense</td><td class="num">+3.540</td><td class="num">3.302</td><td class="num">1,051</td></tr>
+      <tr><td>(12)</td><td>MoLT-KV</td><td>跨層</td><td>sparse</td><td class="num">+1.770</td><td class="num">3.291</td><td class="num">997</td></tr>
+      <tr><td>(13)</td><td>MoLT-KV</td><td>跨迴圈</td><td>dense</td><td class="num">+3.540</td><td class="num">3.297</td><td class="num">1,101</td></tr>
+      <tr><td>(14)</td><td>MoLT-KV</td><td>跨迴圈</td><td>sparse</td><td class="num">+1.770</td><td class="num">3.286</td><td class="num">1,018</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>MoLT-KV 的嚴格前綴排除了位置 $t$，own KV 提供目前 token 自己的輸入，並讓 $t=0$ 時每層的 KV 集合仍非空（Sec. B.1）。Table 2 支持這個設計：加入 own KV 使 CE 從 3.322 降到 3.308（dense，(7)→(9)），從 3.310 降到 3.296（sparse，(8)→(10)）。沒有深度來源時，回饋層退化成無法讀目前位置 KV 的嚴格前綴 cross-attention；dense 的 (7) 甚至比單迴圈的 3.318 差，sparse 的 (8) 則仍比單迴圈好。論文沒有說明 (7)(8) 在 $t=0$ 如何處理。</p>
+    <p>深度來源越完整，CE 越低：無 → 本層 → 跨層 → 跨迴圈逐步下降，而讀較早層與前一迴圈不增加參數。MoLT-R 以 dense 放置最好；MoLT-KV 則在 4 種來源下都是 sparse 放置較好，CE 低 0.011–0.012，並少 1.770M 參數。memory KV 的投影是額外參數：MoLT-KV dense 放置 +3.540M、sparse 放置 +1.770M。兩種回饋形式的比較也取決於放置：跨迴圈＋dense 時 MoLT-R（3.284）優於 MoLT-KV（3.297），跨層＋sparse 時 MoLT-KV（3.291）優於 MoLT-R（3.295）。</p>
+    <p>跨迴圈的設定讀前一迴圈在同一位置的 local KV，所以只有本層、跨層這兩種目前迴圈的變體支援 MoL decoding（Sec. 4.2 末段）。<span class="tag">推定</span>Sec. B.3 指出每個 MoLA 層的 memory 投影有 $2DH_{kv}h$ 個參數（寬度 $D$、KV head 數 $H_{kv}$）。以 $3.540\text{M}=12\times2\times768\times H_{kv}h$ 反推，S-size 的 $H_{kv}h\approx192$；此式只計 K、V 的 memory 投影，假設 12 層都有，忽略 QK 正規化的增益等小參數。論文沒有寫明 S-size 的 head 數。</p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">MoLT-KV 為什麼要在深度來源中包含 own KV？Table 2 的證據是什麼？</p>
+    <p class="a">嚴格前綴排除了位置 $t$，own KV 提供目前 token 的輸入，並讓 $t=0$ 時每層 KV 集合非空（Sec. B.1）；加入 own KV 使 CE 從 3.322→3.308（dense，(7)→(9)）、3.310→3.296（sparse，(8)→(10)）。</p>
+  </div></details>
+</section>
+
+<!-- S6 ============================================================ -->
+<section class="ch" id="recurrence" data-toc="06" data-tt="三角遞迴">
+  <div class="ch-num">06 · 嚴格三角遞迴</div>
+  <h2>嚴格三角遞迴讓每個 token 只需一次遍歷</h2>
+  <div class="prose">
+    <p>在 loop KV 中，從嵌入重新開始固定了 $X^{r,0}_t=e(x_t)$，嚴格前綴使 $S_{\mathrm{mem}}$ 只用 $z^{r-1}_{&lt;t}$，深度 KV 只來自同一位置的層 $i\le\ell$；投影、RoPE、正規化與 FFN 也都是逐位置計算。因此每個回饋迴圈可以寫成一個映射 $F_t$：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$z^r_t=F_t\big(x_t,\;z^{r-1}_{&lt;t}\big),\qquad r\ge2$$</div><span class="eq-n">Eq. 9</span></div>
+  <div class="prose">
+    <p>參數與深度來源的選擇和迴圈索引無關，所以 $F_t$ 對所有 $r\ge2$ 相同。依賴關係是「位置 $t$ 只依賴較早位置的上一迴圈輸出」，沒有對角線，稱為嚴格三角（strictly triangular）。</p>
+    <p><b>Prop. 1</b>（假設：輸入固定、Eq. 9 的共享映射是確定性的、$D_{\mathrm{cur}}$ 含 own KV）：存在唯一的<span class="def">穩定解</span> $z^\star_t=F_t(x_t,z^\star_{&lt;t})$；從任何第 1 迴圈狀態 $z^1$ 出發，位置 $t$ 在每個 $r\ge t+2$ 都等於 $z^\star_t$。證明是對 $t$ 歸納：$t=0$ 沒有記憶參數，所以 $r\ge2$ 時 $z^r_0=F_0(x_0)=z^\star_0$；若所有 $j&lt;t$ 都成立，則 $r\ge t+2$ 時 $r-1\ge j+2$，前一迴圈的 $z^{r-1}_{&lt;t}=z^\star_{&lt;t}$，代入 Eq. 9 得 $z^r_t=z^\star_t$。依賴圖是嚴格三角，不需要收縮（contraction，映射把差距縮小的性質）假設。本頁把迴圈數 $r$ 稱為展開深度。</p>
+    <p><b>Cor. 1</b>（再假設共享堆疊與讀出是確定性的）：從空快取依 token 順序各評估一次 $F_0,\dots,F_{T-1}$，就得到 $z^\star$——這正是 MoL decoding。位置 $t$ 的輸出與 next-token 分布等於任何深度 $r\ge t+2$ 的展開在位置 $t$ 的輸出與分布（較早位置 $j$ 只在 $r\ge j+2$ 時相等），整段序列則等於深度 $r\ge T+1$ 的展開。延伸到自迴歸生成需要 greedy 解碼或相同的取樣抽籤（matched sampling：兩種排程使用相同的取樣隨機數）。</p>
+    <p>所以 <b>loop KV 能單次遍歷解碼</b>：從嵌入重新開始＋嚴格前綴使 $z^r_t=F_t(x_t,z^{r-1}_{&lt;t})$，在上述假設下從任何 $z^1$ 出發，位置 $t$ 在 $r\ge t+2$ 等於唯一穩定解 $z^\star_t$，而依 token 順序各評估一次 $F_t$ 就得到 $z^\star$。loop residual 沒有這種三角結構（每一格依賴自己上一迴圈），所以沒有 $t+2$ 這類有限步保證。</p>
+    <p><span class="tag">本頁推導</span>若 $z^1$ 不是任意值，而是模型自己的第 1 迴圈：$t=0$ 時第 1 迴圈與 $F_0$ 的計算相同（兩者的序列來源都為空、參數相同），所以 $z^1_0=z^\star_0$，歸納後界變成 $r\ge t+1$（整段序列為 $r\ge T$）。兩項限制：此推導只依據 Sec. 3.1「第 1 迴圈使用相同的 MoLA 更新，只以 $j&lt;t$ 的目前迴圈序列 KV 取代 $S_{\mathrm{mem}}$」，而 Sec. B.1 另稱之為 distinct first-loop initialization；它也只對目前迴圈的深度來源（本層、跨層）成立。下面的玩具依定義滿足前提，不能用來檢驗前提。</p>
+  </div>
+
+  <div class="plate" id="c2a">
+    <div class="plate-h"><span class="id">C2a</span><h3>穩定解在 r ≥ t + 2 之後不再改變</h3></div>
+    <p class="plate-lead">每一格是第 r 迴圈、位置 t 的輸出。標 ✓ 的格子與底列的 z*（MoL：每個位置各算一次）相同；虛線是 Prop. 1 的界。</p>
+    <div class="pg side">
+      <div><div class="hscroll" id="c2a-scroll"><div class="fig gridbox" id="c2a-box" tabindex="0" aria-label="迴圈 × 位置格線；方向鍵移動選取格"><svg role="img" id="c2a-svg"></svg></div></div><p class="scroll-hint hide" id="c2a-hint">可左右捲動</p>
+        <div class="legend" id="c2a-legend"></div></div>
+      <div class="ctl">
+        <div><p class="ctl-lab" id="c2a-a-l">架構</p><div class="seg" id="c2a-a" role="radiogroup" aria-labelledby="c2a-a-l"><button data-v="kv">loop KV（MoLT-KV）</button><button data-v="res">loop residual</button></div></div>
+        <div class="rng"><label class="lbl" for="c2a-T">序列長度 T<output id="c2a-To">8</output></label><input id="c2a-T" type="range" min="3" max="10" step="1" value="8"></div>
+        <div id="c2a-init-w"><p class="ctl-lab" id="c2a-i-l">第 1 迴圈</p><div class="seg" id="c2a-i" role="radiogroup" aria-labelledby="c2a-i-l"><button data-v="zero">任意初值 z¹ = 0</button><button data-v="model">模型自己的第 1 迴圈</button></div></div>
+        <div class="ctl-row" id="c2a-step-w"><button class="small-btn pri" type="button" id="c2a-next">MoL：算下一個位置</button><button class="small-btn" type="button" id="c2a-all">全部</button><button class="small-btn" type="button" id="c2a-reset">重設</button></div>
+        <p class="readout" id="c2a-ro"></p>
+      </div>
+    </div>
+    <p class="plate-f"><span class="tag">本頁推導</span>純量玩具，不是論文的模型，也沒有訓練；只保留從嵌入重新開始、嚴格前綴與 own KV 三個結構。一次遍歷 = tanh(eₜ + G·attn)，查詢 eₜ，來源為記憶 pⱼ（j &lt; t，logit 加近期偏置 −λ(t−1−j)）與 own KV eₜ（logit 加 −β）；e = [0.27, −0.12, 0.09, 0.36, −0.24, 0.15, −0.33, 0.06, 0.21, −0.18]，G = 1.5、β = 1、λ = 1。差距 d = |z − z*|；d ≤ ε = 10⁻¹² 時標 ✓（容許誤差判定），否則依 d 的冪次分 5 級並在格內印出。</p>
+    <p class="sr" aria-live="polite" id="c2a-live"></p>
+  </div>
+  <div class="prose">
+    <p>單次遍歷不等於只有一個迴圈的深度。定義位置距離 $\Delta=t-j$，以及因果路徑深度：從較早位置的輸入 $x_j$ 到位置 $t$ 的輸出，一條計算路徑最多經過幾個區塊。非迴圈 $L$ 層 Transformer 中，第 $\ell$ 層只讀較早位置第 $\ell$ 層的 KV，資訊不會從深層流回淺層，所以任何因果路徑最多經過 $L$ 個區塊。MoL decoding 下，MoLT-KV 從位置 $j$ 到 $t$ 的最長路徑為 $(t-j+1)L$：每個中間 token 的 $z^\star$ 都建立在更早的穩定輸出上。因為 $t-j+1\ge2$，它至少等於固定 2 迴圈的 $2L$。例如 $L=12$、$\Delta=3$ 時為 48（Sec. B.1）。loop KV 用「跨 token 的記憶遞迴」取代「同一 token 的重複迴圈」。</p>
+    <p class="read">延伸閱讀：<a href="molt-prefix-feedback-memory.html">前綴回饋與記憶：Transformer-XL 與 Feedback Transformer</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">為什麼 loop KV 能單次遍歷解碼？穩定界是多少？需要什麼假設？</p>
+    <p class="a">從嵌入重新開始 + 嚴格前綴使 $z^r_t=F_t(x_t,z^{r-1}_{&lt;t})$（Eq. 9）；在輸入固定、映射確定、$D_{\mathrm{cur}}$ 含 own KV 下，從任何 $z^1$ 出發，位置 $t$ 在 $r\ge t+2$ 等於唯一穩定解 $z^\star_t$，不需收縮假設（Prop. 1）；依 token 順序各評估一次 $F_t$ 即得 $z^\star$（Cor. 1）。</p>
+    <p class="q">MoL 解碼下 MoLT-KV 從位置 j 到 t 的最長因果路徑多深？L = 12、Δ = 3 時是多少？</p>
+    <p class="a">$(t-j+1)L$，至少等於固定 2 迴圈的 $2L$；Δ = 3 時 48；非迴圈 $L$ 層最多 $L$。U-MoLT 的版本見 08 節。</p>
+  </div></details>
+</section>
+
+<!-- S7 ============================================================ -->
+<section class="ch" id="forcing" data-toc="07" data-tt="loop forcing">
+  <div class="ch-num">07 · loop forcing</div>
+  <h2>loop forcing 平行訓練跨 token 的遞迴</h2>
+  <div class="prose">
+    <p>MoLT 對每個迴圈都監督 next-token 預測（Sec. 3.4）：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\mathcal L_r=-\frac1{|\Omega|}\sum_{t\in\Omega}\log p^r_\theta(x_{t+1}\mid x_{\le t}),\qquad \mathcal L=\sum_{r=1}^N\alpha_r\mathcal L_r,\qquad \alpha_r=\frac{w_r}{\sum_{k=1}^Nw_k}$$</div><span class="eq-n">Eq. 8</span></div>
+  <div class="prose">
+    <p>$\Omega$ 是有效預測位置的集合，$p^r_\theta$ 是第 $r$ 迴圈的 next-token 分布，$w_r$ 是未正規化的迴圈權重，$\alpha_r$ 是正規化後的權重。</p>
+    <p>對 MoLT-KV 與 U-MoLT，每個迴圈的權重都為正的 Eq. 8 即稱 loop forcing。它類比 teacher forcing（訓練時以真實前綴、而不是模型自己生成的前綴當輸入）：回饋迴圈以前一迴圈的嚴格前綴 memory KV 在所有位置平行計算，不用先依序算出 $z^\star$。直接訓練 $z^\star_t=F_t(x_t,z^\star_{&lt;t})$ 需要沿序列 $T$ 個循序步驟；loop forcing 把它化為 <b>$N$ 次平行計算</b>。跨迴圈的梯度可以開放（後面迴圈的損失也修正前面迴圈的輸出），也可以截斷（detached）。</p>
+    <p>代價是一個類似 exposure bias（訓練與生成時輸入來源不同所造成的落差）的問題（Sec. B.2）：2 迴圈訓練時，$F_t$ 只看過由 $z^1$ 投影的記憶，而 $z^1$ 不是 $F_t$ 產生的；MoL 解碼時，$F_t$ 讀的是自己較早的輸出。作者列出三個幫助對齊的設計：(1) 每個迴圈都經同一個預測讀出（共享讀出）受監督，促使 $z^1$ 與 $z^2$ 對齊；(2) 從嵌入重新開始，使每個 token 的殘差流錨定在 $e(x_t)$，較早的輸出只經 softmax 注意力進入，不覆寫目前 token 的殘差流；(3) 輸出正規化與 QK 正規化讓活化與注意力 logit 在任意長的遞迴歷史中保持有界。作者也明說，2 迴圈訓練只監督一步回饋（$z^1\to z^2$），不訓練更長鏈的額外增益。</p>
+    <p>迴圈損失權重是一個取捨（Table 3，設定為 U-MoLT、sparse 放置、跨層、re-proj.）：權重 1:1、1:2、1:4 時，迴圈 1 的 CE 為 3.306、3.315、3.322，迴圈 2 的 CE 為 3.279、3.276、3.272；加重迴圈 2 降低迴圈 2 的 CE，但提高迴圈 1 的 CE。</p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">loop forcing 如何平行訓練？2 迴圈訓練與 MoL 解碼的記憶來源有何不同？作者用哪三個設計對齊？</p>
+    <p class="a">每個迴圈權重為正的 Eq. 8；回饋迴圈以前一迴圈的嚴格前綴 memory KV 在所有位置平行計算，$T$ 個循序步驟化為 $N$ 次平行計算；訓練時記憶來自 $z^1$，解碼時來自自己的輸出；對齊靠共享讀出的逐迴圈監督、從嵌入重新開始、輸出與 QK 正規化。Table 3：1:1→1:4 迴圈 2 CE 3.279→3.272、迴圈 1 3.306→3.322。</p>
+  </div></details>
+</section>
+
+<!-- S8 ============================================================ -->
+<section class="ch" id="umolt" data-toc="08" data-tt="U-MoLT">
+  <div class="ch-num">08 · U-MoLT</div>
+  <h2>U-MoLT 把記憶建構與預測讀出分開</h2>
+  <div class="prose">
+    <p>U-MoLT 的編碼器有 $L_E$ 層 MoLA（loop KV），解碼器有 $L_D$ 層，$L_E+L_D=L$。解碼器每層做因果 <span class="def">cross-attention</span>：查詢來自解碼器自己的殘差流 $Y^{r,d}$（$d$ 是解碼器層索引），KV 來自編碼器輸出。解碼器的殘差流從<b>未正規化</b>的編碼器輸出 $Y^{r,0}=X^{r,L_E}$ 開始，讀的 decoder KV 則由<b>正規化</b>的 $z^r=\mathrm{Norm}(X^{r,L_E})$ 逐層獨立投影（Sec. 3.3）：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$q^{r,d}_t=\mathrm{RoPE}_t\big(\mathrm{Norm}(Y^{r,d}_tW^d_Q)\big),\quad k^{r,d}_{j,\mathrm{enc}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(z^r_jW^d_{K,\mathrm{enc}})\big),\quad v^{r,d}_{j,\mathrm{enc}}=z^r_jW^d_{V,\mathrm{enc}},\quad j\le t$$</div><span class="eq-n">Eq. 6</span></div>
+  <div class="eq"><div class="eq-m">$$p^r_\theta(\cdot\mid x_{\le t})=\mathrm{softmax}\big(\mathrm{Norm}(H^r_t)W_{\mathrm{vocab}}\big),\qquad H^r=\begin{cases}X^{r,L},&\text{plain MoLT}\\ Y^{r,L_D},&\text{U-MoLT}\end{cases}$$</div><span class="eq-n">Eq. 7</span></div>
+  <figure class="diag" style="max-width:480px">
+    <svg viewBox="0 0 364 262" role="img" aria-label="U-MoLT：左邊的編碼器由上往下，正規化輸出 z 供給解碼器各層的 decoder KV 與下一迴圈的 memory KV；未正規化的輸出是解碼器的起點；右邊的解碼器由下往上，最後輸出預測">
+      <g font-size="12">
+        <text class="al" x="80" y="16" text-anchor="middle">編碼器（迴圈）</text><text class="al" x="280" y="16" text-anchor="middle">解碼器（不迴圈）</text>
+        <text class="labm" x="80" y="34" text-anchor="middle">e(xₜ)</text><line class="ink" x1="80" y1="38" x2="80" y2="48"/>
+        <rect class="blk-e" x="20" y="48" width="120" height="26" rx="6"/><text class="lab" x="80" y="66" text-anchor="middle">MoLA 層 0</text>
+        <rect class="blk-e" x="20" y="80" width="120" height="26" rx="6"/><text class="lab" x="80" y="98" text-anchor="middle">⋮</text>
+        <rect class="blk-e" x="20" y="112" width="120" height="26" rx="6"/><text class="lab" x="80" y="130" text-anchor="middle">編碼器最後一層</text>
+        <line class="ink" x1="80" y1="138" x2="80" y2="186"/><text class="labm" x="80" y="202" text-anchor="middle">z = Norm(輸出)</text>
+        <rect class="blk-d" x="220" y="48" width="120" height="26" rx="6"/><text class="lab" x="280" y="66" text-anchor="middle">解碼器最後一層</text>
+        <rect class="blk-d" x="220" y="80" width="120" height="26" rx="6"/><text class="lab" x="280" y="98" text-anchor="middle">⋮</text>
+        <rect class="blk-d" x="220" y="112" width="120" height="26" rx="6"/><text class="lab" x="280" y="130" text-anchor="middle">cross 層 0</text>
+        <line class="ink" x1="280" y1="48" x2="280" y2="40"/><text class="lab" x="280" y="34" text-anchor="middle">預測 xₜ₊₁</text>
+        <path class="ink" d="M140 125 H170 V158 H280 V141"/><path class="ink-f" d="M280 139 l-4 7 h8z"/>
+        <text class="tk" x="250" y="174" text-anchor="middle">未正規化的輸出＝解碼器起點</text>
+        <path class="acc dash" d="M150 198 H352 V61 H340 M352 93 H340 M352 125 H340"/>
+        <text class="tk" x="168" y="216">decoder KV（j ≤ t）</text><text class="tk" x="168" y="232">每個解碼器層各自投影</text>
+        <path class="perp dash" d="M80 210 V248"/><path class="perp-f" d="M80 252 l-4 -7 h8z"/>
+        <text class="tk" x="90" y="246">下一迴圈的 memory KV（j &lt; t）</text>
+      </g>
+    </svg>
+  </figure>
+  <div class="prose">
+    <p>解碼器的輸出不回饋到編碼器，也不讀其他位置的解碼器狀態。<b>Prop. 2</b>（解碼器省略）：固定編碼器排程時，沒有被要求預測的迴圈可以完全省略解碼器；被要求的迴圈中，只要 $j\le t$ 的 decoder KV 存在，省略其他位置的解碼器計算也不改變位置 $t$ 的 next-token 分布。因此推論時解碼器只在最後一個預填位置與每個解碼步執行。</p>
+    <p>U-MoLT 的解碼器從未正規化的 $X^{r,L_E}$ 出發，以因果 cross-attention 讀由 $z^r$ 逐層獨立投影的 decoder KV（$j\le t$，Eq. 6）；解碼器不回饋、不讀其他位置的解碼器狀態，所以未被要求的迴圈與位置可以省略而不改變預測（Prop. 2）。</p>
+    <p>路徑深度也要改寫：MoL decoding 下，U-MoLT 從位置 $j$ 到 $t$ 的最長因果路徑為 $(t-j+1)L_E+L_D$；$\Delta=3$、6+6 層時為 $4\times6+6=30$。固定 2 迴圈下為 $2L_E+L_D$，等分 $L_E=L_D=L/2$ 時為 $3L/2$，超過非迴圈 $L$ 層的 $L$（Sec. B.1、3.5）。</p>
+    <p>decoder KV 有三種來源可比較（Table 2）：self 是各解碼器層由自己的隱藏狀態產生 KV（一般自注意力）；shared 是所有解碼器層共用一組投影讀 $z^r$；re-proj. 是每層獨立投影讀 $z^r$（即 Eq. 6，03 節已介紹）。6 組對照全部是 re-proj. 優於 shared、shared 優於 self；re-proj. 比 self 低 0.014–0.021 CE，參數相同、更新時間差不到 1%；shared 省 1.475M 參數，但比 re-proj. 高 0.009–0.018。</p>
+  </div>
+  <div class="tscroll sticky"><table>
+    <caption>Table 2 摘錄：U-MoLT（6+6 層）的 decoder KV 來源，方法 (15)–(32)，數值為 CE</caption>
+    <thead><tr><th>編碼器深度來源</th><th>放置</th><th class="num">self</th><th class="num">shared</th><th class="num">re-proj.</th></tr></thead>
+    <tbody>
+      <tr><td>本層</td><td>dense</td><td class="num">3.300</td><td class="num">3.297</td><td class="num">3.282</td></tr>
+      <tr><td>本層</td><td>sparse</td><td class="num">3.298</td><td class="num">3.293</td><td class="num">3.282</td></tr>
+      <tr><td>跨層</td><td>dense</td><td class="num">3.293</td><td class="num">3.291</td><td class="num">3.279</td></tr>
+      <tr><td>跨層</td><td>sparse</td><td class="num">3.296</td><td class="num">3.289</td><td class="num">3.279</td></tr>
+      <tr><td>跨迴圈</td><td>dense</td><td class="num">3.294</td><td class="num">3.291</td><td class="num">3.273</td></tr>
+      <tr><td>跨迴圈</td><td>sparse</td><td class="num">3.294</td><td class="num">3.285</td><td class="num">3.276</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>全表最低 CE 是 (29)：跨迴圈、dense 放置、re-proj.，3.273（1,001 ms／更新，相對 2 迴圈基準 +1.771M 參數、+0.72% FLOPs）。但它讀前一迴圈同一位置的 KV，<b>不支援 MoL decoding</b>；支援 MoL 的最佳為跨層 re-proj. 的 (23)／(26)，3.279。</p>
+    <p>作者認為 U-MoLT 勝過 MoLT-KV 的原因是角色解耦（Sec. 5）：一般堆疊中靠近輸出的深層同時要「把表示塌縮成 next-token 分布」與「為未來 token 保存乾淨的 KV」；MoLT-KV 的 $z^r$ 同時餵給詞彙投影與下一迴圈的記憶，衝突更強。U-MoLT 的 $z^r$ 位於網路中段，解碼器狀態從不供給未來 token 的 KV，可以專門負責預測。</p>
+    <p class="read">延伸閱讀：<a href="molt-kv-sharing-across-layers.html">跨層 KV 共享與 YOCO</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">U-MoLT 解碼器讀什麼？為什麼可以省略部分解碼器計算？哪種 decoder KV 最好？</p>
+    <p class="a">從未正規化的 $X^{r,L_E}$ 出發，因果 cross-attention 讀由 $z^r$ 逐層獨立投影的 decoder KV（$j\le t$，Eq. 6）；解碼器不回饋、不讀其他位置的解碼器狀態，所以未被要求的迴圈與位置可省略而不改變預測（Prop. 2）；re-proj. &lt; shared &lt; self，re-proj. 比 self 低 0.014–0.021 CE（Table 2）。</p>
+    <p class="q">MoL 解碼下 U-MoLT 從位置 j 到 t 的最長因果路徑多深？Δ = 3、6+6 層時？等分 U-MoLT 固定 2 迴圈呢？</p>
+    <p class="a">$(t-j+1)L_E+L_D$；Δ = 3、6+6 時 30；等分 U-MoLT 固定 2 迴圈為 $3L/2$（Sec. B.1）。</p>
+  </div></details>
+</section>
+
+<!-- S9 ============================================================ -->
+<section class="ch" id="decoding" data-toc="09" data-tt="解碼排程">
+  <div class="ch-num">09 · 解碼排程與成本</div>
+  <h2>三種解碼排程與推論成本</h2>
+  <div class="prose">
+    <p>記號：提示長度 $P$；續寫位置 $t\ge P$ 以 $m=t-P$ 編號；預填迴圈數 $k\in\{1,2\}$。論文比較三種排程（Sec. 3.5）。</p>
+    <ul>
+      <li><span class="def">固定迴圈解碼</span>：預填跑 $N$ 次遍歷（每個迴圈內提示位置平行）；每個解碼步讓新 token 走完 $N$ 個迴圈，每個迴圈各保留自己的前綴 KV cache。所有變體都支援；MoLT-R 只能用這種排程，因為它的同位置來源要求依序執行迴圈。</li>
+      <li><span class="def">MoL decoding</span>（純 MoL）：從空快取逐 token 處理，連提示也逐 token；每個位置一次遍歷，從 $e(x_t)$ 開始讀已完成的前綴 memory KV 與目前迴圈 local KV，再把新輸出投影成 memory KV 附加到快取。</li>
+      <li><span class="def">MoL-Hybrid-$k$</span>：以 $k$ 個迴圈平行預填，用 $z^k$ 投影提示的 memory KV（U-MoLT 的 decoder KV 也來自最後一個預填迴圈），之後每步一次遍歷。</li>
+    </ul>
+  </div>
+  <div class="eq"><div class="eq-m">$$z^{\mathrm{hyb}}_t=F_t\big(x_t,\;[\,z^k_{&lt;P},\,z^{\mathrm{hyb}}_{P:t-1}\,]\big),\qquad t\ge P$$</div><span class="eq-n">Eq. 10</span></div>
+  <div class="prose">
+    <p>MoL-Hybrid 的提示狀態固定在 $z^k_{&lt;P}$ 而不是 $z^\star_{&lt;P}$，以「與空快取掃描完全等價」換取平行預填。<b>Cor. 2</b>：續寫位置 $m$ 的輸出與分布，等於「凍結提示、只更新續寫」的任何深度 $s\ge m+2$ 展開。</p>
+    <p>兩者的差別與代價：純 MoL 從空快取逐 token 處理提示，結果等於穩定解，但長提示很慢——4,096-token 提示時 MoLT-KV 的總時間為 73.8402 s（其中預填 72.8810 s；Table 7）。MoL-Hybrid-$k$ 以 $k$ 個迴圈平行預填，之後每步一次遍歷，提示固定在 $z^k_{&lt;P}$，續寫位置 $m$ 的輸出與分布等於凍結提示、深度 $s\ge m+2$ 的展開（Cor. 2）。Hybrid-1 預填最快，記憶來源與 2 迴圈訓練時相同（$z^1$），但提示停在單迴圈深度，位置 $P-1$ 的第一個預測只有迴圈 1 的品質；Hybrid-2 在 $P-1$ 的預測與固定 2 迴圈相同，並保留 2 迴圈的提示深度（Sec. B.1）。Table 6 中兩種 Hybrid 的比較：<b>Hybrid-1 延遲最低</b>（MoLT-KV 16.786 對 16.852 s，U-MoLT 16.053 對 16.873 s），<b>Hybrid-2 的 PPL 較低</b>（MoLT-KV 27.68 對 27.71，U-MoLT 26.56 對 26.57）。相對固定 2 迴圈的 ΔPPL 有正有負（−0.012 到 +0.039），所以「較低」只指兩種 Hybrid 互比。</p>
+  </div>
+
+  <div class="plate" id="c2b">
+    <div class="plate-h"><span class="id">C2b</span><h3>MoL-Hybrid：續寫位置在 s ≥ m + 2 之後不再改變</h3></div>
+    <p class="plate-lead">斜線欄是凍結的提示 zᵏ；其餘欄是「凍結提示、只更新續寫」的展開 s = 1, 2, …。✓ 表示該格等於 zʰʸᵇ（Eq. 10）。</p>
+    <div class="pg side">
+      <div><div class="hscroll" id="c2b-scroll"><div class="fig gridbox" id="c2b-box" tabindex="0" aria-label="續寫展開格線；方向鍵移動選取格"><svg role="img" id="c2b-svg"></svg></div></div><p class="scroll-hint hide" id="c2b-hint">可左右捲動</p></div>
+      <div class="ctl">
+        <div><p class="ctl-lab" id="c2b-k-l">預填迴圈數 k</p><div class="seg" id="c2b-k" role="radiogroup" aria-labelledby="c2b-k-l"><button data-v="1">MoL-Hybrid-1</button><button data-v="2">MoL-Hybrid-2</button></div></div>
+        <div class="rng"><label class="lbl" for="c2b-T">序列長度 T<output id="c2b-To">8</output></label><input id="c2b-T" type="range" min="4" max="10" step="1" value="8"></div>
+        <div class="rng"><label class="lbl" for="c2b-P">提示長度 P<output id="c2b-Po">3</output></label><input id="c2b-P" type="range" min="1" max="7" step="1" value="3"></div>
+        <p class="readout" id="c2b-ro"></p>
+      </div>
+    </div>
+    <p class="plate-f"><span class="tag">本頁推導</span>同 C2a 的純量玩具。提示狀態 zᵏ 一律由模型自己的第 1 迴圈出發（k = 2 時再套一次 F），因為實際預填就是這樣計算；續寫展開的初值為 0。玩具沒有經過 loop forcing 訓練，z¹、z² 沒有對齊，所以 zʰʸᵇ 與 z* 的差距大；這個差距的大小是未訓練玩具的性質。論文訓練後 MoL-Hybrid 相對固定 2 迴圈的 ΔCE 在 −0.0005 到 +0.0014（Table 6）。</p>
+    <p class="sr" aria-live="polite" id="c2b-live"></p>
+  </div>
+
+  <div class="prose">
+    <h3>推論成本</h3>
+    <p>持久 KV（persistent KV）指跨解碼步一直保留的 KV cache。以 KV head 數 $H_{kv}$ 與 head 維度 $h$ 計，長度 $T$ 的序列在 U-MoLT 的持久 KV 元素數為（Eq. 11）：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$C_{N\text{loop}}=2TH_{kv}h\,(NL_E+L_D),\qquad C_{\mathrm{MoL}}=2TH_{kv}h\,(L_E+L_D)$$</div><span class="eq-n">Eq. 11</span></div>
+  <div class="prose">
+    <p>MoLT-KV 以 $L$ 取代 $L_E$ 並去掉 $L_D$ 項。MoL 與 MoL-Hybrid 的持久 KV 為 $2TH_{kv}hL$，與非迴圈 $L$ 層相同。深度注意力在 full-history 時每層讀 $\ell+1$ 個深度 KV，總和 $L_E(L_E+1)/2$，只占序列注意力的 $O(L_E/T)$（Eq. 12）。下面的計算器依 Table 9、Table 12 與 Eq. 11 計算各排程的區塊數。</p>
+  </div>
+
+  <div class="plate" id="c3">
+    <div class="plate-h"><span class="id">C3</span><h3>推論成本計算器</h3></div>
+    <p class="plate-lead">選模型大小與排程參數。表格列出全提示預填、每步解碼的區塊數、持久 KV（相對非迴圈 L 層）與前文的因果路徑深度。</p>
+    <div class="ctl" style="margin-bottom:16px">
+      <div class="ctl-row" style="gap:16px;align-items:flex-start">
+        <div><p class="ctl-lab" id="c3-pre-l">模型</p><div class="seg" id="c3-pre" role="radiogroup" aria-labelledby="c3-pre-l"><button data-v="S">S-size（L = 12，6+6）</button><button data-v="700">700M（L = 38，19+19）</button><button data-v="C">自訂</button></div></div>
+        <div><p class="ctl-lab" id="c3-n-l">迴圈數 N</p><div class="seg" id="c3-n" role="radiogroup" aria-labelledby="c3-n-l"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+        <div><p class="ctl-lab" id="c3-k-l">預填迴圈數 k</p><div class="seg" id="c3-k" role="radiogroup" aria-labelledby="c3-k-l"><button data-v="1">1</button><button data-v="2">2</button></div></div>
+        <div><p class="ctl-lab" id="c3-p-l">提示長度 P</p><div class="seg" id="c3-p" role="radiogroup" aria-labelledby="c3-p-l"><button data-v="128">128</button><button data-v="4096">4,096</button></div></div>
+      </div>
+      <div class="pg two" style="gap:16px">
+        <div class="rng" id="c3-L-w"><label class="lbl" for="c3-L">總層數 L<output id="c3-Lo">12</output></label><input id="c3-L" type="range" min="4" max="48" step="2" value="12"></div>
+        <div class="rng" id="c3-LE-w"><label class="lbl" for="c3-LE">U-MoLT 編碼器層數 L_E<output id="c3-LEo">6</output></label><input id="c3-LE" type="range" min="1" max="11" step="1" value="6"></div>
+        <div class="rng"><label class="lbl" for="c3-dl">位置距離 Δ = t − j<output id="c3-dlo">1</output></label><input id="c3-dl" type="range" min="1" max="16" step="1" value="1"></div>
+      </div>
+    </div>
+    <div class="tscroll sticky" style="margin:0 0 16px"><table id="c3-tab"><caption id="c3-cap"></caption><thead><tr><th>架構／排程</th><th class="num">全提示預填區塊</th><th class="num">每步解碼區塊</th><th class="num">持久 KV</th><th class="num">路徑深度</th><th class="num" id="c3-mh">實測解碼時間比</th></tr></thead><tbody></tbody></table></div>
+    <p class="ctl-lab">每步解碼區塊（虛線 = 非迴圈 L）</p>
+    <div class="c3bars" id="c3-bars"></div>
+    <p class="plate-f">依 Table 9、Table 12、Eq. 11 即時計算。U-MoLT 已套用解碼器省略（Prop. 2）。路徑深度欄：Loop Model／MoLT-R 的 NL、MoLT-KV 在 N ≠ 2 的 NL、U-MoLT 在 N ≠ 2 的 NL<sub>E</sub> + L<sub>D</sub> 為本頁推導；MoL-Hybrid 列顯示「—」，因為論文只說續寫保留由凍結提示起算的跨 token 遞迴，未給公式。實測比只在 L = 12、L<sub>E</sub> = 6、N = 2 時顯示（Table 7 解碼時間 ÷ OLMo3 解碼時間）。<span class="tag">本頁推導</span>相對偏差 = |實測比 − 區塊比| ÷ 區塊比；11 列的最大值在 4,096 欄為 2.4%，128 欄為 6.5%（MoLT-KV 固定 2 迴圈）。</p>
+    <p class="sr" aria-live="polite" id="c3-live"></p>
+  </div>
+  <div class="prose">
+    <p>在 S-size（$L=12$、等分 6+6）上，MoLT-KV 的每步解碼區塊從固定 2 迴圈的 24 降為 MoL 的 12，U-MoLT 從 18 降為 12：U-MoLT 的固定 2 迴圈本來就省略了第 1 迴圈的解碼器，所以降幅較小（Sec. 4.4）。U-MoLT 固定 2 迴圈的持久 KV 為 $(2L_E+L_D)/L=1.5\times$，MoL 則為 $1\times$（Eq. 11）。實測時間（Table 7，4,096-token 提示＋64 個解碼步，H20 GPU、batch 1）：U-MoLT 以 MoL-Hybrid-2 的總時間為 996.6 ms，與 OLMo3 的 1,000.6 ms 相當；MoLT-KV 的 MoL-Hybrid-2 為 1,006.6 ms。</p>
+  </div>
+  <div class="tscroll sticky"><table>
+    <caption>Table 7 摘錄：4,096-token 提示＋64 個解碼步（秒）</caption>
+    <thead><tr><th>方法</th><th>排程</th><th class="num">預填</th><th class="num">解碼</th><th class="num">總時間</th></tr></thead>
+    <tbody>
+      <tr><td>OLMo3</td><td>固定 1 迴圈</td><td class="num">0.0181</td><td class="num">0.9825</td><td class="num">1.0006</td></tr>
+      <tr><td>Loop OLMo3</td><td>固定 2 迴圈</td><td class="num">0.0347</td><td class="num">1.9396</td><td class="num">1.9743</td></tr>
+      <tr><td>MoLT-R</td><td>固定 2 迴圈</td><td class="num">0.0356</td><td class="num">1.9412</td><td class="num">1.9768</td></tr>
+      <tr><td>MoLT-KV</td><td>固定 2 迴圈</td><td class="num">0.0362</td><td class="num">1.9439</td><td class="num">1.9801</td></tr>
+      <tr><td>MoLT-KV</td><td>MoL</td><td class="num">72.8810</td><td class="num">0.9592</td><td class="num">73.8402</td></tr>
+      <tr><td>MoLT-KV</td><td>MoL-Hybrid-1</td><td class="num">0.0193</td><td class="num">0.9702</td><td class="num">0.9895</td></tr>
+      <tr><td>MoLT-KV</td><td>MoL-Hybrid-2</td><td class="num">0.0378</td><td class="num">0.9688</td><td class="num">1.0066</td></tr>
+      <tr><td>U-MoLT</td><td>固定 2 迴圈</td><td class="num">0.0245</td><td class="num">1.4430</td><td class="num">1.4675</td></tr>
+      <tr><td>U-MoLT</td><td>MoL</td><td class="num">46.2151</td><td class="num">0.9633</td><td class="num">47.1784</td></tr>
+      <tr><td>U-MoLT</td><td>MoL-Hybrid-1</td><td class="num">0.0183</td><td class="num">0.9712</td><td class="num">0.9895</td></tr>
+      <tr class="hl"><td>U-MoLT</td><td>MoL-Hybrid-2</td><td class="num">0.0265</td><td class="num">0.9701</td><td class="num">0.9966</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>相對固定 2 迴圈，MoL-Hybrid 的總時間在 MoLT-KV 少 49.2–50.0%，在 U-MoLT 少 32.1–32.6%（Table 7）。品質方面，Table 6 以另一對 S-size 檢查點（截斷跨迴圈梯度訓練）在 8 個窗、共 7,168 個續寫目標上比較：各排程相對固定 2 迴圈的 ΔCE 介於 −0.0005 與 +0.0014，ΔPPL 介於 −0.012 與 +0.039；128-token 提示、895 個解碼步時，MoL-Hybrid 的總時間少 28.0–46.7%。</p>
+    <p class="read">延伸閱讀：<a href="molt-looped-decoding-cost.html">Looped 模型的解碼成本與既有對策</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">S-size（L = 12、等分 6+6）固定 2 迴圈與 MoL 的每步解碼區塊數？U-MoLT 固定 2 迴圈的持久 KV？</p>
+    <p class="a">MoLT-KV 24→12、U-MoLT 18→12；U-MoLT 固定 2 迴圈 $(2L_E+L_D)/L=1.5\times$，MoL 為 $1\times$（Eq. 11）；U-MoLT 的 MoL-Hybrid-2 總時間 996.6 ms，與 OLMo3 的 1,000.6 ms 相當（Table 7）。</p>
+    <p class="q">純 MoL 與 MoL-Hybrid-k 差在哪？各自的代價？</p>
+    <p class="a">純 MoL 從空快取逐 token 處理提示（4,096 token 時 MoLT-KV 總時間 73.8402 s），結果等於穩定解；Hybrid-k 以 k 迴圈平行預填，之後每步一次遍歷，提示固定在 $z^k_{&lt;P}$，續寫位置 m 的輸出與分布等於凍結提示、深度 $s\ge m+2$ 的展開（Cor. 2）；Hybrid-1 延遲最低；Hybrid-2 在 P − 1 的預測與固定 2 迴圈相同，兩種 Hybrid 中 PPL 較低。</p>
+  </div></details>
+</section>
+
+<!-- S10 =========================================================== -->
+<section class="ch" id="results" data-toc="10" data-tt="規模實驗">
+  <div class="ch-num">10 · 規模實驗</div>
+  <h2>規模實驗：品質、token 效率與計算量</h2>
+  <div class="prose">
+    <p>規模實驗以 400B token 從頭訓練 700M、1.5B 的 dense 模型（非 MoE 的一般模型；與 03 節的「dense 放置」是不同概念），以及 3B 的 MoE 模型。MoE（mixture of experts）讓每個 token 只啟用部分 FFN 專家，「660M active」是每個 token 啟用的參數量。基準是 OLMo3 的訓練流程（Sec. 4.3）。</p>
+  </div>
+  <div class="tscroll sticky"><table>
+    <caption>Table 4、Table 5 摘錄：10 任務平均準確率（%，越高越好）與 10 領域平均 PPL（越低越好）</caption>
+    <thead><tr><th>規模</th><th>方法</th><th class="num">平均準確率</th><th class="num">平均 PPL</th></tr></thead>
+    <tbody>
+      <tr><td>700M dense 模型</td><td>OLMo3</td><td class="num">56.6</td><td class="num">15.64</td></tr>
+      <tr><td>700M dense 模型</td><td>MoLT-R</td><td class="num">59.2</td><td class="num">14.84</td></tr>
+      <tr><td>700M dense 模型</td><td>U-MoLT</td><td class="num">59.1</td><td class="num">14.86</td></tr>
+      <tr><td>1.5B dense 模型</td><td>OLMo3 → U-MoLT</td><td class="num">61.2 → 62.6</td><td class="num">13.86 → 13.15</td></tr>
+      <tr><td>3B MoE（660M active）</td><td>OLMo3 → U-MoLT</td><td class="num">60.1 → 62.2</td><td class="num">13.99 → 13.24</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>U-MoLT 相對 OLMo3 的平均準確率提升為 700M +2.5、1.5B +1.4、3B MoE +2.1 個百分點（700M 的 MoLT-R 為 +2.6），每個規模的 10 個 PPL 領域都改善。</p>
+    <p>token 效率指達到同一損失所需 token 數之比。App. A 在另一個資料切分上做成對的 700M／400B 訓練，以 11 個領域（另加 Dolma Wiki）的平均驗證 CE 評估：U-MoLT 在 232.8B token 達到 OLMo3 400B token 的平均驗證 CE（1.7×，少 41.8%；各領域 1.4–2.1×）；平滑後的最終迴圈訓練 CE 則是 1.5×（Fig. 6）。成本（Table 11，FLOPs 指浮點運算次數）：參數 700.53M → 711.02M（+1.50%），38 層 → 19+19 層、2 迴圈；理論訓練 FLOPs $2.446\times10^6$ → $4.918\times10^6$ PFLOPs，為 2.01×；牆鐘時間 110.1 → 219.2 小時（1.99×）；峰值記憶體 43.6 → 58.4 GiB（1.34×）。</p>
+    <p>兩者要分開看。訓練 FLOPs 與 token 數成正比，若 U-MoLT 每個 token 的 FLOPs 是基準的 $\rho$ 倍、在 $M$ 個 token 達到基準最終 CE，則所需計算為基準總計算的 $M\rho/400$ 倍。<span class="tag">本頁推導</span>依這個尚未完成學習率衰減的檢查點換算，U-MoLT 約需 $\frac{232.8}{400}\times2.01\approx1.17$ 倍的基準總 FLOPs；若改用訓練 CE 的 1.5×，約為 $2.01/1.5\approx1.34$ 倍。訓練使用 cosine 學習率排程（學習率沿餘弦曲線遞減），232.8B 位於 400B 排程的中段；論文指出 U-MoLT 在 198.9B token 時用完基準的總 FLOPs，精確的等計算比較需要另一個在該預算完成衰減的實驗（App. A.1），所以論文不對計算效率下結論。</p>
+  </div>
+
+  <div class="plate" id="c4">
+    <div class="plate-h"><span class="id">C4</span><h3>token 效率與計算效率</h3></div>
+    <p class="plate-lead">每條是「U-MoLT 達到 OLMo3 最終 CE 所需的計算 ÷ 基準總計算」。菱形是 token 比 M/400；斜線條表示計算比小於 1。拖動 ρ 看每 token 計算量的影響。</p>
+    <div class="pg side">
+      <div>
+        <div class="c4axis" id="c4-axis" aria-hidden="true"></div>
+        <div class="c4list" id="c4-list" role="radiogroup" aria-label="選擇領域"></div>
+      </div>
+      <div class="ctl">
+        <div class="rng"><label class="lbl" for="c4-rho">每 token FLOPs 比 ρ<output id="c4-rhoo">2.0106</output></label><input id="c4-rho" type="range" min="1" max="2.5" step="0.01" value="2.01"></div>
+        <p class="note" style="margin:0">論文只有 ρ = 2.0106（Table 11：4.918 ÷ 2.446）這一個值；其他位置是假設情境。</p>
+        <div class="ctl-row"><button class="small-btn" type="button" id="c4-reset">Table 11 值</button></div>
+        <p class="readout" id="c4-ro"></p>
+      </div>
+    </div>
+    <p class="plate-f"><span class="tag">本頁推導</span>token 加速比 = 400 ÷ M；計算比 = M·ρ ÷ 400；計算比為 1 時的 ρ = 400 ÷ M；等計算 token 點 = 400 ÷ ρ（B）。M 取自 Table 10 的 Match tokens（11 個領域 + 平均）；訓練 CE 一條只有 1.5×（四捨五入值），計算比 = ρ ÷ 1.5。Match tokens 是 400B cosine 排程中段、尚未衰減的檢查點；論文指出精確的等計算比較需要另一個在 198.9B 完成衰減的實驗（App. A.1），這裡的計算比只是依本次訓練曲線的換算。</p>
+    <p class="sr" aria-live="polite" id="c4-live"></p>
+  </div>
+  <div class="prose">
+    <p>綜合來說，700M 的「1.7×」是 token 效率：U-MoLT 在 232.8B token 達到 OLMo3 400B token 的平均驗證 CE；每個 token 的理論訓練 FLOPs 是 2.01×，所以計算量並沒有因此減少。3B MoE 上，平均準確率由 OLMo3 的 60.1 提高到 U-MoLT 的 62.2（+2.1），平均 PPL 由 13.99 降到 13.24（−0.75）。</p>
+    <p>持續預訓練（從已訓練好的模型接著訓練）也有效（Sec. 4.5）。Qwen3.5-0.8B-Base 有 24 層，其中 18 層是 GDN（Gated DeltaNet，一種線性遞迴序列層）、6 層是全注意力；兩種 U-MoLT 改造都切成 12+12 層，編碼器的 3 個全注意力層當作 MoLA 回饋層。以同樣 100B token 繼續訓練後，11 個領域的 CE 全部低於維持原架構的基準：平均 CE 2.496 → 2.480（CT1）與 2.483（CT2）；CT1 達到基準終點只需 66.3–78.3B token（1.28–1.51×，平均 1.4×），參數只多 0.42%（752.39M → 755.54M）。</p>
+    <p class="read">延伸閱讀：<a href="molt-looped-lm-scaling.html">Looped 語言模型的規模化：從推理能力到預訓練</a></p>
+  </div>
+  <details class="check"><summary>檢查理解</summary><div class="qa">
+    <p class="q">700M 的「1.7×」指什麼？計算量呢？3B MoE 的改善？</p>
+    <p class="a">U-MoLT 在 232.8B token 達到 OLMo3 400B token 的平均驗證 CE；每 token 理論訓練 FLOPs 為 2.01×，依此未完成衰減的檢查點換算約需 1.17 倍基準總 FLOPs（本頁推導），論文指出精確的等計算比較需另做實驗；3B MoE：平均準確率 OLMo3 60.1→U-MoLT 62.2（+2.1）、平均 PPL 13.99→13.24（−0.75）。</p>
+  </div></details>
+</section>
+
+<!-- S11 =========================================================== -->
+<section class="ch" id="impl" data-toc="11" data-tt="實作">
+  <div class="ch-num">11 · 實作</div>
+  <h2>實作細節與常見錯誤</h2>
+  <div class="prose">
+    <ol>
+      <li>memory KV 的遮罩必須排除對角線 $j=t$；含 $j=t$ 會重新引入同位置依賴，MoL decoding 不再等價（Sec. 3.1、B.1）。</li>
+      <li>$D_{\mathrm{cur}}$ 應含 own KV：它提供目前 token 的輸入，並讓 $t=0$ 時 KV 集合非空。</li>
+      <li>深度 key 重用寫入者的 Norm 與 RoPE，讀者不再正規化（Sec. 3.2）。</li>
+      <li>memory KV 由正規化後的 $z^{r-1}$ 以獨立參數投影；U-MoLT 解碼器的殘差起點是未正規化的 $X^{r,L_E}$，KV 則來自正規化的 $z^r$（Eq. 4、6）。</li>
+      <li>讀前一迴圈同位置的 local KV（MoLT-R，或 loop KV 的跨迴圈消融）就失去 MoL decoding（Sec. 4.2）。</li>
+      <li>U-MoLT 訓練時每個受監督的迴圈都要跑解碼器與預測頭；只有推論才省略（Sec. 3.4、Prop. 2）。</li>
+      <li>sparse 放置時，非回饋層保留一份目前迴圈序列 KV cache 取代 memory KV cache；MoL-Hybrid 凍結並重用最後一個預填迴圈的提示序列 KV（Sec. 4.4、B.1）。</li>
+      <li>純 MoL decoding 逐 token 處理提示，長提示時預填極慢（4,096 token：MoLT-KV 預填 72.8810 s、含 64 步解碼的總時間 73.8402 s）；實務上用 MoL-Hybrid（Table 7）。</li>
+      <li>token 效率不等於計算效率（10 節）。</li>
+      <li>Qwen 的 CT2 改造中，GDN 有長度 4 的因果卷積，9 層累積成 28-token 的尾窗，仍保留短程跨位置的解碼器依賴，不能做精確的單位置預填省略（Sec. 4.5）。</li>
+    </ol>
+  </div>
+  <div class="tscroll sticky wrap"><table>
+    <caption>訓練設定（Sec. 4.1、App. A.1）</caption>
+    <thead><tr><th>項目</th><th>S-size 消融</th><th>700M 規模實驗</th></tr></thead>
+    <tbody>
+      <tr><td>骨幹</td><td>寬 768、12 層或 6+6 層</td><td>寬 1,024、38 層或 19+19 層；16 個 query head、8 個 KV head</td></tr>
+      <tr><td>元件</td><td>GQA、QK norm、SwiGLU</td><td>GQA、QK norm；sparse 放置（偶數編碼器層）＋full-history 深度 KV</td></tr>
+      <tr><td>資料與長度</td><td>FineWeb 3B token、GPT-2 tokenizer、1,024 context</td><td>OLMo-mix-0625 400B token、Dolma2 tokenizer、4,096 context</td></tr>
+      <tr><td>最佳化</td><td>Muon、BF16、seed 11、損失權重 1:1</td><td>AdamW（β = 0.9／0.95、weight decay 0.1）、峰值學習率 3×10⁻⁴ → 3×10⁻⁵ cosine、95,368 步、每批 4.19M token</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p class="note">元件名稱：GQA（grouped-query attention，多個 query head 共用一組 KV head）、SwiGLU（一種帶閘門的 FFN 活化）、Muon 與 AdamW（最佳化器）、BF16（16 位元浮點格式）。</p>
+  </div>
+</section>
+
+<!-- S12 =========================================================== -->
+<section class="ch" id="history" data-toc="12" data-tt="研究脈絡">
+  <div class="ch-num">12 · 研究脈絡</div>
+  <h2>研究脈絡（由 notes/timeline.json 提供）</h2>
+  <div class="prose">
+    <p>這條脈絡依序是：跨層權重共享（Universal Transformers、ALBERT、DEQ）→ 迴圈語言模型的規模化（Ouro、Mixture-of-Recursions 等）→ 前綴回饋記憶（Transformer-XL、Feedback Transformer）→ 跨層 KV 共享（Cross-Layer Attention、YOCO、Universal YOCO）→ 深度注意力（MoDA）→ 迴圈模型的解碼成本（Parallel Loop Transformer）→ 本文。每張卡片連到對應的研究筆記。</p>
+  </div>
+  <div class="tl-ctl">
+    <div class="tl-chips" id="tl-chips" role="group" aria-label="依類別篩選"></div>
+    <div class="tl-nav"><button class="icon-btn" type="button" id="tl-prev" aria-label="往前捲動"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><button class="icon-btn" type="button" id="tl-next" aria-label="往後捲動"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></div>
+  </div>
+  <div class="rail" id="rail" tabindex="0" aria-label="研究發展時間線，可左右捲動"><div class="rail-track" id="rail-track"></div></div>
+</section>
+
+<!-- S13 =========================================================== -->
+<section class="ch" id="next" data-toc="13" data-tt="選擇與限制">
+  <div class="ch-num">13 · 選擇與限制</div>
+  <h2>如何選擇變體、限制與延伸閱讀</h2>
+  <div class="tscroll sticky wrap"><table>
+    <caption>Table 9 摘要：L 層堆疊、N 個迴圈，與非迴圈 L 層比較</caption>
+    <thead><tr><th>變體</th><th>重點</th><th>推論</th><th>適用</th></tr></thead>
+    <tbody>
+      <tr><td>MoLT-R</td><td>表達力；不增加參數</td><td>固定 N 迴圈：預填 NL、解碼 NL、N 倍持久 KV</td><td>重視表達力、能負擔 N 迴圈解碼</td></tr>
+      <tr><td>MoLT-KV</td><td>plain 堆疊的效率</td><td>MoL-Hybrid-k：預填 kL、解碼 L、1 倍持久 KV</td><td>生成為主的工作負載；不想加入額外結構的骨幹</td></tr>
+      <tr><td>U-MoLT</td><td>效率與品質平衡</td><td>MoL-Hybrid-k：預填 kL<sub>E</sub>、解碼 L、1 倍持久 KV</td><td>一般純注意力語言模型（作者的預設選擇）</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>作者的初步觀察是 MoLT-R 相對 loop residual 的增益隨有效深度增加而變大。等分的 U-MoLT 在 MoL-Hybrid-2 下，全提示預填區塊深度、二次預填注意力、解碼遍歷與持久 KV 四項都與非迴圈 $L$ 層相同（Sec. 5）。</p>
+    <p>限制：規模只到 700M／1.5B dense 模型與 3B MoE；更大規模下參數與迴圈計算如何分配仍未知。作者也提出一個三段式延伸——非迴圈編碼器、迴圈的中段、只做 cross-attention 的解碼器，作者稱之為「giraffe」網路——初步實驗中迴圈中段的結果最好，系統性研究留待未來。</p>
+    <h3>研究筆記（依閱讀順序）</h3>
+  </div>
+  <ol class="rl">
+    <li><div><a href="molt-lineage-overview.html">MoLT 的研究脈絡總覽</a><span>總覽</span></div></li>
+    <li><div><a href="molt-weight-sharing-origins.html">跨層權重共享的起點：Universal Transformer、ALBERT、DEQ</a><span>權重共享</span></div></li>
+    <li><div><a href="molt-looped-lm-scaling.html">Looped 語言模型的規模化：從推理能力到預訓練</a><span>迴圈語言模型</span></div></li>
+    <li><div><a href="molt-prefix-feedback-memory.html">前綴回饋與記憶：Transformer-XL 與 Feedback Transformer</a><span>前綴回饋記憶</span></div></li>
+    <li><div><a href="molt-kv-sharing-across-layers.html">跨層 KV 共享與 YOCO</a><span>跨層 KV 共享</span></div></li>
+    <li><div><a href="molt-attention-across-depth.html">沿深度方向的注意力：MoDA 與 Attention Residuals</a><span>深度注意力</span></div></li>
+    <li><div><a href="molt-looped-decoding-cost.html">Looped 模型的解碼成本與既有對策</a><span>解碼成本</span></div></li>
+    <li><div><a href="molt-mola-and-loop-kv.html">MoLT 的核心設計：MoLA、loop KV 與 MoL 解碼</a><span>本論文的方法</span></div></li>
+    <li><div><a href="weight-sharing-recursive-overview.html">層間權重共享 × 層級 LoRA 鬆綁總覽</a><span>站內既有筆記</span></div></li>
+    <li><div><a href="looped-transformers-reasoning.html">Looped transformers 的理論與推理優勢</a><span>站內既有筆記</span></div></li>
+    <li><div><a href="recurrent-memory-segment-transformers.html">Recurrent memory 與 segment transformers</a><span>站內既有筆記</span></div></li>
+  </ol>
+  <details class="gloss" id="glossary"><summary>詞彙表</summary><dl>
+    <dt id="g-x">x<sub>t</sub>、T、t、j</dt><dd>token、序列長度、目前位置、被讀取的位置（01 節）</dd>
+    <dt>L、ℓ、區塊</dt><dd>層數、層索引；一個區塊 = 注意力子層 + FFN（01 節）</dd>
+    <dt>殘差流</dt><dd>每層把子層輸出加回自己的輸入所形成的向量（01 節）</dd>
+    <dt>q、k、v、h</dt><dd>查詢、鍵、值；每個 head 的維度（01 節）</dd>
+    <dt>預填、解碼步、KV cache</dt><dd>平行處理提示；每步處理一個新 token；每層保存的前綴 K、V（01 節）</dd>
+    <dt>Norm、RoPE</dt><dd>RMSNorm；依位置旋轉 q、k（01 節）</dd>
+    <dt>迴圈、N、r、遍歷</dt><dd>再執行一次同一組層；迴圈數；迴圈索引；執行一次整個共享堆疊（02 節）</dd>
+    <dt>e(x<sub>t</sub>)、X<sup>r,ℓ</sup><sub>t</sub>、z<sup>r</sup></dt><dd>token 嵌入、殘差流、迴圈的正規化輸出（02 節）</dd>
+    <dt>loop residual、Loop Model</dt><dd>上一迴圈輸出當下一迴圈輸入；OLMo3 的 2 迴圈 loop residual 版本（02 節）</dd>
+    <dt>同位置跨迴圈依賴</dt><dd>位置 t 依賴自己上一迴圈的狀態（02 節）</dd>
+    <dt>local KV、own KV</dt><dd>由層輸入投影的 KV；層自己在位置 t 的 local KV（03 節）</dd>
+    <dt>序列來源 S、深度來源 D</dt><dd>其他位置的 KV；同一位置其他層的 local KV（03 節）</dd>
+    <dt>memory KV、嚴格前綴、loop KV</dt><dd>由前一迴圈輸出投影的 KV；只讀 j &lt; t；以 memory KV 傳遞的回饋形式（03 節）</dd>
+    <dt>MoL decoding</dt><dd>每個新 token 只做一次遍歷的解碼（03、06、09 節）</dd>
+    <dt>dense／sparse 放置</dt><dd>每層用 MoLA／隔層用 MoLA（03 節）</dd>
+    <dt>CE、PPL</dt><dd>驗證交叉熵；exp(CE)（03、05 節）</dd>
+    <dt>F<sub>t</sub>、z*</dt><dd>loop KV 的回饋映射；穩定解（06 節）</dd>
+    <dt>Δ、因果路徑深度</dt><dd>t − j；從 x<sub>j</sub> 到位置 t 輸出經過的區塊數（06 節）</dd>
+    <dt>teacher forcing、exposure bias</dt><dd>以真實前綴訓練；訓練與生成的輸入來源落差（07 節）</dd>
+    <dt>L<sub>E</sub>、L<sub>D</sub>、cross-attention</dt><dd>編碼器、解碼器層數；查詢來自解碼器、KV 來自編碼器輸出（08 節）</dd>
+    <dt>self／shared／re-proj.</dt><dd>decoder KV 的三種來源（08 節）</dd>
+    <dt>P、m、k</dt><dd>提示長度、續寫索引、預填迴圈數（09 節）</dd>
+    <dt>持久 KV</dt><dd>跨解碼步保留的 KV cache（09 節）</dd>
+    <dt>MoE、FLOPs、token 效率</dt><dd>混合專家；浮點運算次數；達到同一損失所需 token 數之比（10 節）</dd>
+  </dl></details>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <p>Lianghui Zhu, Shijie Wang, Xinggang Wang, Jinze Bai, Bo Wang, Xiang Bai. Mixture-of-Loops Transformer. 2026. <a href="https://arxiv.org/abs/2611.34923">arXiv:2611.34923</a>.</p>
+  <p>本頁的方程式與數字取自論文 v1；標示「本頁推導」的內容為本頁自行推導，「推定」為由論文數字反推的值，兩者都不是論文結論。互動元件的數值在瀏覽器中即時計算。</p>
+  <p id="selftest" class="mono"></p>
+</footer>
+
+<nav id="pm-bar" aria-label="Paper Master">
+  <a href="../index.html">← Paper Master</a>
+  <a href="index.html">教學與筆記</a>
+</nav>
+
+<script type="application/json" id="timeline-data">[{"year": "2018", "title": "Universal Transformers", "authors_short": "Dehghani et al.", "arxiv": "1807.03819", "role": "跨深度重複套用同一轉換函式", "source": "abstract"}, {"year": "2019", "title": "ALBERT", "authors_short": "Lan et al.", "arxiv": "1909.11942", "role": "跨層參數共享以縮減參數", "source": "abstract"}, {"year": "2019", "title": "Deep Equilibrium Models", "authors_short": "Bai, Kolter, Koltun", "arxiv": "1909.01377", "role": "以求不動點取代逐層展開", "source": "abstract"}, {"year": "2019", "title": "Transformer-XL", "authors_short": "Dai et al.", "arxiv": "1901.02860", "role": "segment 間快取並重用隱藏狀態", "source": "abstract"}, {"year": "2020", "title": "Feedback Memory (Feedback Transformer)", "authors_short": "Fan et al.", "arxiv": "2002.09402", "role": "高層表示回饋給後續 token", "source": "abstract"}, {"year": "2024", "title": "You Only Cache Once (YOCO)", "authors_short": "Sun et al.", "arxiv": "2405.05254", "role": "self-decoder 建立共享 KV，cross-decoder 重用", "source": "abstract"}, {"year": "2024", "title": "Cross-Layer Attention", "authors_short": "Brandon et al.", "arxiv": "2405.12981", "role": "相鄰層共享 KV 以縮小 KV cache", "source": "abstract"}, {"year": "2025", "title": "Reasoning with Latent Thoughts: Looped Transformers", "authors_short": "Saunshi et al.", "arxiv": "2502.17416", "role": "looped 模型與推理能力", "source": "abstract"}, {"year": "2025", "title": "Scaling up Test-Time Compute with Latent Reasoning", "authors_short": "Geiping et al.", "arxiv": "2502.05171", "role": "recurrent depth 的 test-time compute", "source": "abstract"}, {"year": "2025", "title": "Mixture-of-Recursions", "authors_short": "Bae et al.", "arxiv": "2507.10524", "role": "token 層級自適應遞迴深度", "source": "abstract"}, {"year": "2025", "title": "Scaling Latent Reasoning via Looped Language Models (Ouro)", "authors_short": "Zhu et al.", "arxiv": "2510.25741", "role": "looped 語言模型預訓練", "source": "abstract"}, {"year": "2025", "title": "Parallel Loop Transformer", "authors_short": "Wu et al.", "arxiv": "2510.24824", "role": "跨 token 位置重疊 loop 以降低延遲", "source": "paper description"}, {"year": "2026", "title": "Universal YOCO", "authors_short": "Sun et al.", "arxiv": "2604.01220", "role": "對 YOCO 的 self-decoder 做 looping", "source": "paper description"}, {"year": "2026", "title": "Mixture-of-Depths Attention", "authors_short": "Zhu et al.", "arxiv": "2603.15619", "role": "同時讀取序列 KV 與同 token 深度 KV", "source": "paper description"}, {"year": "2026", "title": "Mixture-of-Loops Transformer", "authors_short": "Zhu et al.", "arxiv": "2611.34923", "role": "以 KV 作為跨 loop 記憶；本論文", "source": "paper"}]</script>
+<script>
+(()=>{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const NS='http://www.w3.org/2000/svg';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function el(tag,a,p){const e=document.createElementNS(NS,tag);if(a)for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function tx(p,x,y,s,a){const t=el('text',Object.assign({x,y},a||{}),p);t.textContent=s;return t}
+function widthOf(box,min,max){return Math.max(min,Math.min(max,Math.floor(box.clientWidth||max)))}
+const fmtInt=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+const sci=d=>d===0?'0':d.toExponential(1).replace('e-','e−');
+
+/* ---------- live regions: at most one announcement per 500 ms, keep the last; silent during boot ---------- */
+let booted=false;const thr={};
+function say(id,s){const n=$('#'+id+'-live');if(!n||!booted)return;const o=thr[id]||(thr[id]={t:0,h:0,s:''});o.s=s;const now=performance.now();
+  if(o.h)return;const wait=Math.max(0,500-(now-o.t));o.h=setTimeout(()=>{o.h=0;o.t=performance.now();n.textContent=o.s},wait)}
+function raf(fn){let q=0;return()=>{if(q)return;q=requestAnimationFrame(()=>{q=0;fn()})}}
+
+/* ---------- segmented radio groups ---------- */
+function seg(id,onPick){const box=$('#'+id),bs=$$('button',box);
+  bs.forEach(b=>{b.type='button';b.setAttribute('role','radio');b.addEventListener('click',()=>{if(!b.disabled)onPick(b.dataset.v)})});
+  box.addEventListener('keydown',e=>{const d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(!d)return;const en=bs.filter(b=>!b.disabled);
+    let i=en.findIndex(b=>b.getAttribute('aria-checked')==='true');const nb=en[((i<0?0:i)+d+en.length)%en.length];onPick(nb.dataset.v);nb.focus();e.preventDefault()});
+  return (v,allowed)=>bs.forEach(b=>{const on=b.dataset.v===String(v);b.setAttribute('aria-checked',String(on));b.tabIndex=on?0:-1;if(allowed)b.disabled=!allowed.includes(b.dataset.v)})}
+
+/* =================================================================== C1 */
+const L1=4,T1=6;
+function visible(v,depth,r1,l,t){const out=[];
+  if(v==='UD'){for(let j=0;j<=t;j++)out.push(['cur','z',j,'dec']);return out}
+  if(v==='loop'||v==='R'){for(let j=0;j<=t;j++)out.push(['cur',l,j,'seq']);
+    if(v==='R'){if(depth==='xlayer'||depth==='xloop')for(let i=0;i<l;i++)out.push(['cur',i,t,'dcur']);
+      if(depth==='xloop'&&!r1)for(let i=0;i<L1;i++)out.push(['prev',i,t,'dprev'])}
+    return out}
+  if(r1){for(let j=0;j<t;j++)out.push(['cur',l,j,'seq'])}else{for(let j=0;j<t;j++)out.push(['prev','z',j,'mem'])}
+  if(depth==='cur')out.push(['cur',l,t,'dcur']);
+  if(depth==='xlayer'||depth==='xloop')for(let i=0;i<=l;i++)out.push(['cur',i,t,'dcur']);
+  if(depth==='xloop'&&!r1)for(let i=0;i<L1;i++)out.push(['prev',i,t,'dprev']);
+  return out}
+const samePos=(v,d)=>v==='loop'||v==='R'||d==='xloop';
+const molOk=(v,d)=>(v==='KV'||v==='UD')&&d!=='xloop';
+const ALLOW={loop:['none'],R:['xlayer','xloop'],KV:['none','cur','xlayer','xloop'],UD:['cur','xlayer','xloop']};
+const DEF={loop:'none',R:'xloop',KV:'xlayer',UD:'xlayer'};
+const T2={loop:{none:'(2) 3.299（無 dense／sparse 之分）'},
+  R:{xlayer:['(3) 3.293','(4) 3.295'],xloop:['(5) 3.284','(6) 3.286']},
+  KV:{none:['(7) 3.322','(8) 3.310'],cur:['(9) 3.308','(10) 3.296'],xlayer:['(11) 3.302','(12) 3.291'],xloop:['(13) 3.297','(14) 3.286']},
+  UD:{cur:['(17) 3.282','(20) 3.282'],xlayer:['(23) 3.279','(26) 3.279'],xloop:['(29) 3.273','(32) 3.276']}};
+const KNAME={seq:'序列 KV',dcur:'目前迴圈深度 KV',dprev:'前一迴圈深度 KV',mem:'memory KV',dec:'decoder KV'};
+const VNAME={loop:'Loop Model',R:'MoLT-R',KV:'MoLT-KV',UD:'U-MoLT 解碼器'},DNAME={none:'無',cur:'本層',xlayer:'跨層',xloop:'跨迴圈'};
+function marker(g,kind,cx,cy,s){
+  if(kind==='seq')el('rect',{x:cx-s,y:cy-s,width:2*s,height:2*s,rx:1.5,class:'k-seq'},g);
+  else if(kind==='dcur')el('circle',{cx,cy,r:s*1.05,class:'k-dcur'},g);
+  else if(kind==='dprev')el('path',{d:`M${cx} ${cy-s*1.3}L${cx+s*1.3} ${cy}L${cx} ${cy+s*1.3}L${cx-s*1.3} ${cy}Z`,class:'k-dprev'},g);
+  else if(kind==='mem')el('path',{d:`M${cx} ${cy-s*1.25}L${cx+s*1.3} ${cy+s}L${cx-s*1.3} ${cy+s}Z`,class:'k-mem'},g);
+  else if(kind==='dec')el('circle',{cx,cy,r:s*.95,class:'k-dec'},g);
+  else el('circle',{cx,cy,r:Math.max(2,s*.28),class:'k-off'},g)}
+function iconSvg(kind){const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('aria-hidden','true');
+  if(kind==='q'){el('rect',{x:1.5,y:1.5,width:13,height:13,rx:2,class:'k-q'},s)}else if(kind==='x'){el('path',{d:'M3 3L13 13M13 3L3 13',class:'k-x'},s)}else marker(s,kind,8,8,5);return s}
+function drawVis(svg,st,W,opt){opt=opt||{};const mini=!!opt.mini,plain=!!opt.plain;
+  svg.textContent='';
+  const curRows=(st.v==='UD'?['dec']:[]).concat(['z',3,2,1,0]),prevRows=['z',3,2,1,0];
+  const lw=mini?30:(W<520?60:84),cw=(W-lw-4)/T1,rh=mini?17:(W<520?28:30),hh=mini?4:22,gap=mini?14:28,xb=mini?0:22;
+  const vis=visible(st.v,st.depth,st.r1,st.l,st.t),map=new Map(vis.map(e=>[e[0]+'|'+e[1]+'|'+e[2],e[3]]));
+  let y=0;const rowsY={cur:{},prev:{}};
+  const panel=(name,rows,head)=>{if(!mini)tx(svg,lw,y+15,head,{class:'ph'});y+=hh;const y0=y;rows.forEach(r=>{rowsY[name][r]=y;y+=rh});el('rect',{x:lw-2,y:y0-2,width:W-lw,height:y-y0+4,rx:8,class:'panel'},svg);return[y0,y]};
+  panel("cur",curRows,plain?"本迴圈":"目前迴圈 r");y+=gap-hh;
+  const [py0,py1]=panel('prev',prevRows,plain?'前一迴圈':'前一迴圈 r − 1');
+  const H=y+xb;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);
+  const s=Math.max(3.5,Math.min(cw,rh)*(mini?.27:.24));
+  const rowLab=(r,name)=>r==='dec'?'解碼器':r==='z'?(plain?'輸出':(name==='cur'?'z（輸出）':'z（輸出）')):(plain?'層 '+r:'層 '+r);
+  const gPrev=el('g',st.r1?{class:'faded'}:null,svg),gCur=el('g',null,svg);
+  [['cur',curRows,gCur],['prev',prevRows,gPrev]].forEach(([name,rows,g])=>{rows.forEach(r=>{const yy=rowsY[name][r]+rh/2;
+    if(!mini)tx(g,lw-8,yy+4,rowLab(r,name),{class:'tk','text-anchor':'end'});
+    else if(r==='z')tx(g,lw-6,yy+4,name==='cur'?'r':'r−1',{class:'tk','text-anchor':'end'});
+    for(let j=0;j<T1;j++){const cx=lw+cw*(j+.5);const k=map.get(name+'|'+r+'|'+j);
+      if(r==='dec'){if(j===st.t){el('rect',{x:cx-cw*.36,y:yy-rh*.4,width:cw*.72,height:rh*.8,rx:4,class:'k-q'},g);if(!mini)tx(g,cx,yy+4.5,'Q',{class:'k-qt','text-anchor':'middle'})}else marker(g,'off',cx,yy,s);continue}
+      const isQ=st.v!=='UD'&&name==='cur'&&r===st.l&&j===st.t;
+      if(isQ){el('rect',{x:cx-cw*.38,y:yy-rh*.44,width:cw*.76,height:rh*.88,rx:4,class:'k-q'},g);if(!mini&&cw>40)tx(g,cx-cw*.38+4,yy-rh*.44+12,'Q',{class:'k-qt','font-size':'12'})}
+      if(k)marker(g,k,cx+(isQ&&!mini&&cw>40?4:0),yy,s);
+      else if(!isQ){if(name==='prev'&&r==='z'&&j===st.t&&(st.v==='KV')&&!st.r1){const d=s*1.1;el('path',{d:`M${cx-d} ${yy-d}L${cx+d} ${yy+d}M${cx+d} ${yy-d}L${cx-d} ${yy+d}`,class:'k-x'},g)}else marker(g,'off',cx,yy,s)}
+      if(!mini&&name==='cur'&&typeof r==='number'&&opt.onPick){const h=el('rect',{x:lw+cw*j,y:rowsY.cur[r],width:cw,height:rh,class:'hit'},g);h.addEventListener('click',()=>opt.onPick(r,j))}
+    }})});
+  if((st.v==='loop'||st.v==='R')&&!st.r1){const cx=lw+cw*(st.t+.5),ya=rowsY.prev.z+rh*.2,yb=rowsY.cur[0]+rh*.85;
+    el('line',{x1:cx+cw*.3,y1:ya,x2:cx+cw*.3,y2:yb+6,class:'acc dash'},gCur);el('path',{d:`M${cx+cw*.3} ${yb}l-5 8h10z`,class:'acc-f'},gCur);
+    if(!mini)tx(gCur,cx+cw*.3+6,(ya+yb)/2+4,'殘差回饋',{class:'tk'})}
+  if(st.r1&&!mini)tx(svg,lw+(W-lw)/2,(py0+py1)/2+4,'第 1 迴圈沒有前一迴圈',{class:'al','text-anchor':'middle'});
+  if(!mini){tx(svg,lw-8,H-6,'位置',{class:'tk','text-anchor':'end'});for(let j=0;j<T1;j++)tx(svg,lw+cw*(j+.5),H-6,String(j),{class:'tk','text-anchor':'middle'})}
+  return vis}
+const c1={v:'R',depth:'xloop',r1:false,l:2,t:3};let setV,setD,setR;
+function c1summary(){const vis=visible(c1.v,c1.depth,c1.r1,c1.l,c1.t),cnt={seq:0,dcur:0,dprev:0,mem:0,dec:0};vis.forEach(e=>cnt[e[3]]++);return{vis,cnt}}
+function renderC1(){const box=$('#c1-box'),svg=$('#c1-svg');const W=widthOf(box,300,640);
+  drawVis(svg,c1,W,{onPick:(r,j)=>{c1.l=r;c1.t=j;syncC1()}});
+  const {vis,cnt}=c1summary();
+  const parts=Object.keys(cnt).filter(k=>cnt[k]).map(k=>`${KNAME[k]} ${cnt[k]}`).join('、');
+  const empty=!vis.length;
+  $('#c1-ro').innerHTML=empty?'<b>此查詢沒有任何可讀的 KV。</b>論文的設計把 own KV 放進深度來源，使每層的 KV 集合在 t = 0 也非空（Sec. B.1）；論文沒有說明無深度對照 (7)(8) 在 t = 0 如何處理。'
+    :`<b>可讀 KV：共 ${vis.length} 個</b><br>${parts}`;
+  const sp=samePos(c1.v,c1.depth),mo=molOk(c1.v,c1.depth);
+  $('#c1-badges').innerHTML=`<span class="badge${sp?'':' yes'}">${sp?'✗':'✓'} 同位置跨迴圈依賴：<b>${sp?'有':'無'}</b></span><span class="badge${mo?' yes':''}">${mo?'✓':'✗'} 支援 MoL 單次遍歷：<b>${mo?'是':'否'}</b></span>`;
+  const t2=T2[c1.v][c1.depth];
+  $('#c1-t2').innerHTML=(c1.v==='UD'?`編碼器設定：${DNAME[c1.depth]}（影響 MoL 資格，不影響解碼器查詢的可見來源）<br>`:'')+
+    (Array.isArray(t2)?`Table 2　dense ${t2[0]}　/　sparse ${t2[1]}`:`Table 2　${t2}`)+'<br>（單迴圈基準 3.318）';
+  const lab=`${VNAME[c1.v]}，深度來源 ${DNAME[c1.depth]}，${c1.r1?'r = 1':'r > 1'}，查詢層 ${c1.l}、位置 ${c1.t}：`+(empty?'沒有可讀的 KV':`可讀 ${vis.length} 個 KV（${parts}）`)+`；同位置依賴${sp?'有':'無'}；${mo?'支援':'不支援'} MoL`;
+  svg.setAttribute('aria-label',lab);say('c1',lab)}
+function syncC1(){if(!ALLOW[c1.v].includes(c1.depth))c1.depth=DEF[c1.v];setV(c1.v);setD(c1.depth,ALLOW[c1.v]);setR(c1.r1?'1':'2');
+  $('#c1-d-l').textContent=c1.v==='UD'?'編碼器深度來源':'深度來源';
+  $('#c1-l').value=c1.l;$('#c1-t').value=c1.t;$('#c1-lo').textContent=c1.l;$('#c1-to').textContent=c1.t;
+  $('#c1-l').setAttribute('aria-valuetext','查詢層 '+c1.l);$('#c1-t').setAttribute('aria-valuetext','查詢位置 '+c1.t);c1draw()}
+let c1draw;
+function initC1(){c1draw=raf(renderC1);
+  setV=seg('c1-v',v=>{c1.v=v;syncC1()});setD=seg('c1-d',v=>{c1.depth=v;syncC1()});setR=seg('c1-r',v=>{c1.r1=v==='1';syncC1()});
+  $('#c1-l').addEventListener('input',e=>{c1.l=+e.target.value;syncC1()});$('#c1-t').addEventListener('input',e=>{c1.t=+e.target.value;syncC1()});
+  $('#c1-ex1').addEventListener('click',()=>{Object.assign(c1,{v:'R',depth:'xloop',r1:false,l:2,t:3});syncC1()});
+  $('#c1-ex2').addEventListener('click',()=>{Object.assign(c1,{v:'KV',depth:'xlayer',r1:false,l:2,t:3});syncC1()});
+  $('#c1-box').addEventListener('keydown',e=>{const m={ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];if(!m)return;
+    c1.l=Math.max(0,Math.min(3,c1.l+m[0]));c1.t=Math.max(0,Math.min(5,c1.t+m[1]));syncC1();e.preventDefault()});
+  const lg=$('#c1-legend');[['q','查詢 Q'],['seq','序列 KV'],['dcur','目前迴圈深度 KV'],['dprev','前一迴圈深度 KV'],['mem','memory KV'],['dec','decoder KV'],['x','被排除的同一位置']].forEach(([k,n])=>{const s=document.createElement('span');s.className='lgk';s.appendChild(iconSvg(k));s.append(n);lg.appendChild(s)});
+  syncC1()}
+function renderStatic(){const hl=$('#hero-legend');if(hl&&!hl.childNodes.length)[['q','查詢'],['dcur','本迴圈同一位置的層'],['mem','前一迴圈在較早位置的記憶'],['x','同一位置不讀']].forEach(([k,n])=>{const s=document.createElement('span');s.className='lgk';s.appendChild(iconSvg(k));s.append(n);hl.appendChild(s)});const hf=$('#hero-fig svg');if(hf)drawVis(hf,{v:'KV',depth:'xlayer',r1:false,l:2,t:3},widthOf($('#hero-fig'),280,440),{plain:true});
+  $$('#minis [data-mini]').forEach(f=>{const v=f.dataset.mini;drawVis($('svg',f),{v,depth:DEF[v],r1:false,l:2,t:3},widthOf(f,220,320),{mini:true})})}
+
+/* =================================================================== C2 toy */
+const E=[0.27,-0.12,0.09,0.36,-0.24,0.15,-0.33,0.06,0.21,-0.18],G=1.5,BETA=1,LAM=1,EPS=1e-12;
+function attn(q,src){let m=-Infinity;for(const s of src){const x=q*s[0]+s[1];if(x>m)m=x}let Z=0,N=0;for(const s of src){const w=Math.exp(q*s[0]+s[1]-m);Z+=w;N+=w*s[2]}return N/Z}
+function step(et,t,p,o){const src=[];for(let j=0;j<t;j++)src.push([p[j],-LAM*(t-1-j),p[j]]);src.push([o,-BETA,o]);return Math.tanh(et+G*attn(et,src))}
+const F=(t,e,mem)=>step(e[t],t,mem,e[t]);
+const loop1=e=>e.map((_,t)=>step(e[t],t,e,e[t]));
+function resid(z){return z.map((zt,t)=>{const src=[];for(let j=0;j<t;j++)src.push([z[j],-LAM*(t-1-j),z[j]]);src.push([zt,-BETA,zt]);return Math.tanh(zt+G*attn(zt,src))})}
+function mol(e){const s=[];for(let t=0;t<e.length;t++)s.push(F(t,e,s));return s}
+function unroll(e,z1,R){const rows=[z1];for(let r=2;r<=R;r++){const p=rows[rows.length-1];rows.push(e.map((_,t)=>F(t,e,p)))}return rows}
+function hybrid(e,P,k){const ep=e.slice(0,P),pre=unroll(ep,loop1(ep),k)[k-1],z=pre.slice();for(let t=P;t<e.length;t++)z.push(F(t,e,z));return{pre,z}}
+function contUnroll(e,P,pre,S){const rows=[pre.concat(Array(e.length-P).fill(0))];for(let s=2;s<=S;s++){const p=rows[rows.length-1];rows.push(pre.concat(e.slice(P).map((_,i)=>F(P+i,e,p))))}return rows}
+function diffLevel(d){if(d<=EPS)return 0;if(d>=.1)return 1;if(d>=.01)return 2;if(d>=1e-3)return 3;if(d>=1e-4)return 4;return 5}
+const LVTXT=['✓','e−1','e−2','e−3','e−4','<e−4'];
+/* rows: [{lab, v:[num|null], d:[num|null]|null, sep, hatch:Set, noOk}] ; bound: [rowIndex|null per col] */
+function drawZGrid(svg,scroller,cfg){const T=cfg.T,avail=scroller.clientWidth||600,lw=46;const cw=Math.max(40,Math.min(64,Math.floor((avail-lw)/T)));const W=lw+cw*T;
+  const rh=40,hd=20;let H=hd;const ys=cfg.rows.map(r=>{if(r.sep)H+=10;const y=H;H+=rh;return y});
+  svg.textContent='';svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);
+  const dig=cw>=52?3:2;
+  tx(svg,lw-8,14,'t',{class:'tk','text-anchor':'end'});for(let t=0;t<T;t++)tx(svg,lw+cw*(t+.5),14,String(t),{class:'tk','text-anchor':'middle'});
+  cfg.rows.forEach((row,ri)=>{const y=ys[ri];tx(svg,lw-8,y+rh/2+4,row.lab,{class:'tk','text-anchor':'end'});
+    for(let t=0;t<T;t++){const x=lw+cw*t,v=row.v[t];let cls='cell',lab='';
+      if(row.hatch&&row.hatch.has(t))cls='cell hatchc';
+      else if(row.d&&row.d[t]!=null){const lv=diffLevel(row.d[t]);if(lv===0&&!row.noOk){cls='ok';lab='✓'}else{cls='cell lv'+(lv||5);lab=lv?LVTXT[lv]:'0'}}
+      el('rect',{x:x+1,y:y+1,width:cw-2,height:rh-2,rx:4,class:cls},svg);
+      if(v!=null)tx(svg,x+cw/2,y+(lab?17:25),(Math.abs(v)<.5*10**-dig?0:v).toFixed(dig),{class:'cv','text-anchor':'middle'});
+      if(lab)tx(svg,x+cw/2,y+33,lab,{class:'ce','text-anchor':'middle'});
+      if(cfg.sel&&cfg.sel[0]===ri&&cfg.sel[1]===t)el('rect',{x:x+1.5,y:y+1.5,width:cw-3,height:rh-3,rx:4,class:'sel'},svg);
+      const h=el('rect',{x,y,width:cw,height:rh,class:'hit'},svg);h.addEventListener('click',()=>cfg.onPick(ri,t))}});
+  if(cfg.bound){let d='';cfg.bound.forEach((b,t)=>{if(b==null)return;const x0=lw+cw*t,x1=x0+cw,yy=ys[b]!=null?ys[b]:H;d+=(d?'L':'M')+x0+' '+yy+'L'+x1+' '+yy});if(d)el('path',{d,class:'bnd'},svg)}
+  return W>avail+1}
+function gridKeys(box,get,set,nR,nC){box.addEventListener('keydown',e=>{const m={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];if(!m)return;const s=get();set([Math.max(0,Math.min(nR()-1,s[0]+m[0])),Math.max(0,Math.min(nC()-1,s[1]+m[1]))]);e.preventDefault()})}
+
+const c2a={arch:'kv',T:8,init:'zero',filled:8,sel:[1,1]};let setA,setI,c2adraw;
+function c2aData(){const T=c2a.T,e=E.slice(0,T),star=mol(e);let rows,R,bound=null;
+  if(c2a.arch==='kv'){const z1=c2a.init==='zero'?Array(T).fill(0):loop1(e);rows=unroll(e,z1,T+1);
+    R=rows.map((v,i)=>({lab:'r = '+(i+1),v,d:v.map((x,t)=>Math.abs(x-star[t]))}));
+    R.push({lab:'z*',v:star.map((x,t)=>t<c2a.filled?x:null),d:null,sep:true});
+    bound=star.map((_,t)=>Math.min(T+1,c2a.init==='zero'?t+1:t))}
+  else{rows=[loop1(e)];for(let r=2;r<=T+1;r++)rows.push(resid(rows[rows.length-1]));
+    R=rows.map((v,i)=>({lab:'r = '+(i+1),v,d:i?v.map((x,t)=>Math.abs(x-rows[i-1][t])):null,noOk:true}))}
+  return{T,e,star,rows,R,bound}}
+function renderC2a(){const D=c2aData(),sc=$('#c2a-scroll');if(c2a.sel[0]>=D.R.length)c2a.sel[0]=D.R.length-1;if(c2a.sel[1]>=D.T)c2a.sel[1]=D.T-1;
+  const over=drawZGrid($('#c2a-svg'),sc,{T:D.T,rows:D.R,bound:D.bound,sel:c2a.sel,onPick:(ri,t)=>{c2a.sel=[ri,t];c2adraw()}});
+  $('#c2a-hint').classList.toggle('hide',!over);
+  const [ri,t]=c2a.sel,row=D.R[ri];let s1;
+  if(c2a.arch==='kv'){if(row.lab==='z*')s1=`<b>z*<sub>${t}</sub></b> = ${D.star[t].toFixed(3)}${t<c2a.filled?'':'（尚未以 MoL 算出）'}`;
+    else{const d=row.d[t];s1=`<b>第 ${ri+1} 迴圈、位置 ${t}</b>：z = ${row.v[t].toFixed(3)}，z* = ${D.star[t].toFixed(3)}，d = ${sci(d)}，等於 z*：<b>${d<=EPS?'是':'否'}</b>`}
+    $('#c2a-ro').innerHTML=s1+`<br>MoL：${D.T} 次 F 評估（已算 ${c2a.filled}）；展開到 r = ${D.T+1}：第 1 迴圈之後 ${D.T} 個迴圈 × ${D.T} 個位置 = ${D.T*D.T} 次`}
+  else{const mx=D.rows.slice(1).map((v,i)=>Math.max(...v.map((x,tt)=>Math.abs(x-D.rows[i][tt]))));
+    s1=`<b>第 ${ri+1} 迴圈、位置 ${t}</b>：z = ${row.v[t].toFixed(3)}`+(row.d?`，|zʳ − zʳ⁻¹| = ${sci(row.d[t])}`:'');
+    $('#c2a-ro').innerHTML=s1+'<br>各迴圈最大 |zʳ − zʳ⁻¹|：'+mx.map((m,i)=>`r=${i+2} ${sci(m)}`).join('、')+'<br>loop residual 沒有嚴格三角結構，所以沒有 r ≥ t + 2 這類保證。'}
+  const lab=($('#c2a-ro').textContent||'').split('MoL：')[0];$('#c2a-svg').setAttribute('aria-label','迴圈 × 位置格線。'+lab);say('c2a',lab)}
+function syncC2a(){setA(c2a.arch);setI(c2a.init);$('#c2a-init-w').classList.toggle('hide',c2a.arch!=='kv');$('#c2a-step-w').classList.toggle('hide',c2a.arch!=='kv');
+  $('#c2a-T').value=c2a.T;$('#c2a-To').textContent=c2a.T;$('#c2a-T').setAttribute('aria-valuetext','T = '+c2a.T);c2adraw()}
+function initC2a(){c2adraw=raf(renderC2a);setA=seg('c2a-a',v=>{c2a.arch=v;syncC2a()});setI=seg('c2a-i',v=>{c2a.init=v;syncC2a()});
+  $('#c2a-T').addEventListener('input',e=>{c2a.T=+e.target.value;c2a.filled=Math.min(c2a.filled,c2a.T);if(c2a.filled===0)c2a.filled=0;syncC2a()});
+  $('#c2a-next').addEventListener('click',()=>{if(c2a.filled>=c2a.T)c2a.filled=0;c2a.filled++;c2a.sel=[c2a.T+1,c2a.filled-1];c2adraw()});
+  $('#c2a-all').addEventListener('click',()=>{c2a.filled=c2a.T;c2adraw()});$('#c2a-reset').addEventListener('click',()=>{c2a.filled=0;c2adraw()});
+  gridKeys($('#c2a-box'),()=>c2a.sel,s=>{c2a.sel=s;c2adraw()},()=>c2aData().R.length,()=>c2a.T);
+  const lg=$('#c2a-legend');lg.innerHTML='<span class="lgk">✓ 等於 z*（d ≤ 10⁻¹²）</span><span class="lgk">e−1 … &lt;e−4：d 的冪次，底色越深差越大</span><span class="lg ref">Prop. 1 的界</span>';
+  syncC2a()}
+
+const c2b={k:2,T:8,P:3,sel:[0,3]};let setK,c2bdraw;
+function c2bData(){const T=c2b.T,P=c2b.P,e=E.slice(0,T),star=mol(e),{pre,z}=hybrid(e,P,c2b.k),cr=contUnroll(e,P,pre,T-P+1),hatch=new Set([...Array(P).keys()]);
+  const R=cr.map((v,i)=>({lab:'s = '+(i+1),v,d:v.map((x,t)=>t<P?null:Math.abs(x-z[t])),hatch}));
+  R.push({lab:'zʰʸᵇ',v:z,d:null,sep:true,hatch});R.push({lab:'z*',v:star,d:null});
+  const bound=star.map((_,t)=>t<P?null:(t-P)+1);
+  const pmax=Math.max(...pre.map((x,t)=>Math.abs(x-star[t]))),cmax=Math.max(...z.slice(P).map((x,i)=>Math.abs(x-star[P+i])));
+  return{T,P,star,pre,z,cr,R,bound,pmax,cmax}}
+function renderC2b(){const D=c2bData();if(c2b.sel[0]>=D.R.length)c2b.sel[0]=D.R.length-1;if(c2b.sel[1]>=D.T)c2b.sel[1]=D.T-1;
+  const over=drawZGrid($('#c2b-svg'),$('#c2b-scroll'),{T:D.T,rows:D.R,bound:D.bound,sel:c2b.sel,onPick:(ri,t)=>{c2b.sel=[ri,t];c2bdraw()}});$('#c2b-hint').classList.toggle('hide',!over);
+  const [ri,t]=c2b.sel,row=D.R[ri];let s1;
+  if(t<D.P)s1=`<b>位置 ${t}（提示，凍結）</b>：z${c2b.k===1?'¹':'²'} = ${D.pre[t].toFixed(3)}，z* = ${D.star[t].toFixed(3)}`;
+  else if(row.d){const d=row.d[t];s1=`<b>展開 s = ${ri+1}、位置 ${t}（m = ${t-D.P}）</b>：值 ${row.v[t].toFixed(3)}，zʰʸᵇ = ${D.z[t].toFixed(3)}，d = ${sci(d)}，等於 zʰʸᵇ：<b>${d<=EPS?'是':'否'}</b>`}
+  else s1=`<b>${row.lab}，位置 ${t}</b>：${row.v[t].toFixed(3)}`;
+  $('#c2b-ro').innerHTML=s1+`<br>提示位置 max |z${c2b.k===1?'¹':'²'} − z*| = ${D.pmax.toFixed(3)}<br>續寫位置 max |zʰʸᵇ − z*| = ${D.cmax.toFixed(3)}`;
+  const lab=$('#c2b-ro').textContent;$('#c2b-svg').setAttribute('aria-label','MoL-Hybrid 續寫展開格線。'+lab);say('c2b',lab)}
+function syncC2b(){setK(String(c2b.k));const pi=$('#c2b-P');pi.max=c2b.T-1;if(c2b.P>c2b.T-1)c2b.P=c2b.T-1;pi.value=c2b.P;$('#c2b-Po').textContent=c2b.P;$('#c2b-T').value=c2b.T;$('#c2b-To').textContent=c2b.T;
+  pi.setAttribute('aria-valuetext','P = '+c2b.P);$('#c2b-T').setAttribute('aria-valuetext','T = '+c2b.T);c2bdraw()}
+function initC2b(){c2bdraw=raf(renderC2b);setK=seg('c2b-k',v=>{c2b.k=+v;syncC2b()});
+  $('#c2b-T').addEventListener('input',e=>{c2b.T=+e.target.value;syncC2b()});$('#c2b-P').addEventListener('input',e=>{c2b.P=+e.target.value;syncC2b()});
+  gridKeys($('#c2b-box'),()=>c2b.sel,s=>{c2b.sel=s;c2bdraw()},()=>c2b.T-c2b.P+3,()=>c2b.T);syncC2b()}
+
+/* =================================================================== C3 */
+const T7N=['OLMo3','loopN','RN','KVN','KVmol','KVh1','KVh2','UN','Umol','Uh1','Uh2'];
+const T7={128:[.9776,1.9617,1.8707,1.8290,.9370,.9542,.9650,1.4291,.9509,.9674,.9675],4096:[.9825,1.9396,1.9412,1.9439,.9592,.9702,.9688,1.4430,.9633,.9712,.9701]};
+function costs(L,LE,N,k,P,dl){const LD=L-LE;return[
+  {id:'OLMo3',name:'OLMo3 非迴圈',pre:fmtInt(L),dec:L,kv:1,path:L},
+  {id:'loopN',name:`Loop Model 固定 ${N} 迴圈`,pre:fmtInt(N*L),dec:N*L,kv:N,path:N*L,der:true},
+  {id:'RN',name:`MoLT-R 固定 ${N} 迴圈`,pre:fmtInt(N*L),dec:N*L,kv:N,path:N*L,der:true},
+  {id:'KVN',name:`MoLT-KV 固定 ${N} 迴圈`,pre:fmtInt(N*L),dec:N*L,kv:N,path:N*L,der:N!==2},
+  {id:'KVmol',name:'MoLT-KV MoL',pre:`${fmtInt(P)} × ${L} 循序`,dec:L,kv:1,path:(dl+1)*L,mol:true},
+  {id:'KVh'+k,name:`MoLT-KV MoL-Hybrid-${k}`,pre:fmtInt(k*L),dec:L,kv:1,path:null,mol:true},
+  {id:'UN',name:`U-MoLT 固定 ${N} 迴圈`,pre:`${N*LE} + 位置 P−1 的 ${LD}`,dec:N*LE+LD,kv:(N*LE+LD)/L,path:N*LE+LD,der:N!==2},
+  {id:'Umol',name:'U-MoLT MoL',pre:`${fmtInt(P)} × ${LE} 循序 + 位置 P−1 的 ${LD}`,dec:LE+LD,kv:1,path:(dl+1)*LE+LD,mol:true},
+  {id:'Uh'+k,name:`U-MoLT MoL-Hybrid-${k}`,pre:`${k*LE} + 位置 P−1 的 ${LD}`,dec:LE+LD,kv:1,path:null,mol:true}]}
+const c3={pre:'S',L:12,LE:6,N:2,k:2,P:4096,dl:1};let setPre,setN,setK3,setP,c3draw;
+function renderC3(){const {L,LE,N,k,P,dl}=c3,rows=costs(L,LE,N,k,P,dl),meas=L===12&&LE===6&&N===2;
+  $('#c3-mh').classList.toggle('hide',!meas);
+  $('#c3-cap').innerHTML=`L = ${L}（U-MoLT：L<sub>E</sub> = ${LE}、L<sub>D</sub> = ${L-LE}），N = ${N}，預填迴圈數 k = ${k}，P = ${fmtInt(P)}，Δ = ${dl}`;
+  const tb=$('#c3-tab tbody');tb.innerHTML='';const mx=Math.max(...rows.map(r=>r.dec));
+  rows.forEach(r=>{const tr=document.createElement('tr');const m=meas?T7[P][T7N.indexOf(r.id)]/T7[P][0]:null;
+    tr.innerHTML=`<td>${r.name}</td><td class="num">${r.pre}</td><td class="num">${r.dec}</td><td class="num">×${r.kv.toFixed(3)}</td><td class="num">${r.path==null?'—':r.path+(r.der?' †':'')}</td>`+(meas?`<td class="num">${m.toFixed(3)}</td>`:'');tb.appendChild(tr)});
+  const bars=$('#c3-bars');bars.innerHTML='';rows.forEach(r=>{const d=document.createElement('div');d.className='bar-row';
+    d.innerHTML=`<span>${r.name}</span><span class="bar-track"><span class="bar-fill${r.mol?' mol':''}" style="width:${(r.dec/mx*100).toFixed(2)}%"></span><span class="bar-val">${r.dec}　KV ×${r.kv.toFixed(3)}</span><span class="bar-ref" style="left:${(L/mx*100).toFixed(2)}%"></span></span>`;bars.appendChild(d)});
+  const s=rows.map(r=>`${r.name} 解碼 ${r.dec} 區塊`).join('；');say('c3',s)}
+function syncC3(){if(c3.pre==='S'){c3.L=12;c3.LE=6}else if(c3.pre==='700'){c3.L=38;c3.LE=19}
+  c3.LE=Math.max(1,Math.min(c3.L-1,c3.LE));setPre(c3.pre);setN(String(c3.N));setK3(String(c3.k));setP(String(c3.P));
+  const cu=c3.pre==='C';$('#c3-L-w').classList.toggle('hide',!cu);$('#c3-LE-w').classList.toggle('hide',!cu);
+  const le=$('#c3-LE');le.max=c3.L-1;le.value=c3.LE;$('#c3-L').value=c3.L;$('#c3-Lo').textContent=c3.L;$('#c3-LEo').textContent=c3.LE;$('#c3-dl').value=c3.dl;$('#c3-dlo').textContent=c3.dl;c3draw()}
+function initC3(){c3draw=raf(renderC3);setPre=seg('c3-pre',v=>{c3.pre=v;syncC3()});setN=seg('c3-n',v=>{c3.N=+v;syncC3()});setK3=seg('c3-k',v=>{c3.k=+v;syncC3()});setP=seg('c3-p',v=>{c3.P=+v;syncC3()});
+  $('#c3-L').addEventListener('input',e=>{c3.L=+e.target.value;c3.LE=Math.floor(c3.L/2);syncC3()});$('#c3-LE').addEventListener('input',e=>{c3.LE=+e.target.value;syncC3()});
+  $('#c3-dl').addEventListener('input',e=>{c3.dl=+e.target.value;syncC3()});syncC3()}
+
+/* =================================================================== C4 */
+const RHO=4.918/2.446,C4MAX=1.8;
+const T10=[['C4',240.4],['Books',277.1],['Common Crawl',242.6],['peS2o',239.2],['Reddit',240.0],['Stack',249.9],['Wiki',250.5],['ICE',187.9],['M2D2-S2ORC',217.1],['Pile',236.5],['WikiText-103',201.6],['平均（11 領域）',232.8]];
+const c4={rho:RHO,sel:11};let c4draw;
+const c4ratio=(i,rho)=>i<12?T10[i][1]*rho/400:rho/1.5;
+function renderC4(){const list=$('#c4-list'),rho=c4.rho;list.innerHTML='';
+  for(let i=0;i<13;i++){const r=c4ratio(i,rho),b=document.createElement('button');b.type='button';b.className='c4row'+(i===12?' sep':'');b.setAttribute('role','radio');b.setAttribute('aria-checked',String(i===c4.sel));b.tabIndex=i===c4.sel?0:-1;
+    const name=i<12?T10[i][0]:'訓練 CE（Fig. 6）';
+    b.innerHTML=`<span>${name}</span><span class="c4track"><span class="c4fill${i===12?' tr':r<1?' less':''}" style="width:${Math.min(100,r/C4MAX*100).toFixed(2)}%"></span>${i<12?`<span class="c4dia" style="left:${(T10[i][1]/400/C4MAX*100).toFixed(2)}%"></span>`:''}<span class="c4one" style="left:${(100/C4MAX).toFixed(2)}%"></span></span><span class="v">${r.toFixed(3)}${r<1?' 計算較少':''}</span>`;
+    b.setAttribute('aria-label',`${name}：計算比 ${r.toFixed(3)}`);b.addEventListener('click',()=>{c4.sel=i;c4draw()});list.appendChild(b)}
+  const i=c4.sel,r=c4ratio(i,rho),M=i<12?T10[i][1]:null,sp=i<12?400/M:1.5;
+  $('#c4-ro').innerHTML=`<b>${i<12?T10[i][0]:'訓練 CE（Fig. 6）'}</b><br>M = ${M==null?'—':M.toFixed(1)+'B'}<br>token 加速比 = ${sp.toFixed(3)}${i===12?'（四捨五入值）':''}<br>計算比 = <b>${r.toFixed(3)}</b><br>計算比為 1 的 ρ = ${sp.toFixed(3)}<br>等計算 token 點 = ${(400/rho).toFixed(1)}B`;
+  $('#c4-rhoo').textContent=Math.abs(rho-RHO)<1e-12?'2.0106':rho.toFixed(2);
+  say('c4',`ρ = ${rho.toFixed(4)}；${i<12?T10[i][0]:'訓練 CE'} 計算比 ${r.toFixed(3)}`)}
+function initC4(){c4draw=raf(renderC4);const ax=$('#c4-axis');[0,.5,1,1.5].forEach(v=>{const s=document.createElement('span');s.style.left=(v/C4MAX*100)+'%';s.textContent=v.toFixed(1);ax.appendChild(s)});
+  $('#c4-rho').addEventListener('input',e=>{c4.rho=+e.target.value;e.target.setAttribute('aria-valuetext','ρ = '+c4.rho.toFixed(2));c4draw()});
+  $('#c4-reset').addEventListener('click',()=>{c4.rho=RHO;$('#c4-rho').value=2.01;c4draw()});
+  $('#c4-list').addEventListener('keydown',e=>{const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];if(!d)return;c4.sel=(c4.sel+d+13)%13;renderC4();$$('#c4-list .c4row')[c4.sel].focus();e.preventDefault()});
+  renderC4()}
+
+/* =================================================================== timeline */
+const TL_GROUP={'1807.03819':['ws','molt-weight-sharing-origins'],'1909.11942':['ws','molt-weight-sharing-origins'],'1909.01377':['ws','molt-weight-sharing-origins'],
+ '1901.02860':['pf','molt-prefix-feedback-memory'],'2002.09402':['pf','molt-prefix-feedback-memory'],
+ '2405.12981':['kv','molt-kv-sharing-across-layers'],'2405.05254':['kv','molt-kv-sharing-across-layers'],'2604.01220':['kv','molt-kv-sharing-across-layers'],
+ '2502.17416':['lm','molt-looped-lm-scaling'],'2502.05171':['lm','molt-looped-lm-scaling'],'2507.10524':['lm','molt-looped-lm-scaling'],'2510.25741':['lm','molt-looped-lm-scaling'],
+ '2510.24824':['dc','molt-looped-decoding-cost'],'2603.15619':['da','molt-attention-across-depth'],'2611.34923':['me','molt-mola-and-loop-kv']};
+const TL_NAME={ws:'權重共享起點',lm:'迴圈語言模型',pf:'前綴回饋記憶',kv:'跨層 KV 共享',da:'深度注意力',dc:'解碼成本',me:'本文',other:'其他'};
+function renderTimeline(){const track=$('#rail-track'),chips=$('#tl-chips');let data;
+  try{data=JSON.parse($('#timeline-data').textContent);if(!Array.isArray(data))throw 0}catch(e){track.innerHTML='<p class="note">時間線資料尚未提供</p>';$('.tl-ctl').classList.add('hide');return}
+  if(!data.some(e=>e.arxiv==='2611.34923'))data.push({year:2026,title:'Mixture-of-Loops Transformer',authors_short:'本論文',arxiv:'2611.34923',role:'以 KV 作為跨迴圈記憶。'});
+  data=data.map((e,i)=>({e,i})).sort((a,b)=>(Number(a.e.year)||0)-(Number(b.e.year)||0)||a.i-b.i).map(o=>o.e);
+  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const used=new Set();
+  data.forEach(e=>{const g=TL_GROUP[e.arxiv]||['other','molt-lineage-overview'];used.add(g[0]);const a=document.createElement('article');a.className='ev'+(g[0]==='me'?' me':'');a.dataset.g=g[0];
+    a.innerHTML=`<span class="yr">${esc(Number(e.year)||e.year)}</span><span class="grp">${TL_NAME[g[0]]}</span><h3>${esc(e.title)}</h3><div class="who">${esc(e.authors_short)}</div>${e.role?`<p title="${esc(e.role)}">${esc(e.role)}</p>`:''}<div class="lk">${e.arxiv?`<a href="https://arxiv.org/abs/${esc(e.arxiv)}">arXiv ↗</a>`:''}<a href="${g[1]}.html">筆記</a></div>`;track.appendChild(a)});
+  const on=new Set(used);
+  Object.keys(TL_NAME).filter(k=>used.has(k)).forEach(k=>{const b=document.createElement('button');b.type='button';b.className='chip';b.setAttribute('aria-pressed','true');b.textContent=TL_NAME[k];b.dataset.g=k;
+    b.addEventListener('click',()=>{if(on.has(k)&&on.size===used.size){on.clear();on.add(k)}else if(on.has(k)){on.delete(k);if(!on.size)used.forEach(x=>on.add(x))}else on.add(k);
+      $$('.chip',chips).forEach(c=>c.setAttribute('aria-pressed',String(on.has(c.dataset.g))));$$('.ev',track).forEach(ev=>ev.classList.toggle('dim',!on.has(ev.dataset.g)))});chips.appendChild(b)});
+  const rail=$('#rail'),by=dir=>rail.scrollBy({left:dir*Math.min(rail.clientWidth*.8,560),behavior:RM?'auto':'smooth'});
+  $('#tl-prev').addEventListener('click',()=>by(-1));$('#tl-next').addEventListener('click',()=>by(1));
+  rail.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){by(1);e.preventDefault()}if(e.key==='ArrowLeft'){by(-1);e.preventDefault()}})}
+
+/* =================================================================== toc, theme */
+function initToc(){const secs=$$('[data-toc]'),ol=$('#toc'),bar=$('#tocbar');
+  secs.forEach(s=>{ol.insertAdjacentHTML('beforeend',`<li><a href="#${s.id}"><span class="n">${s.dataset.toc}</span><span>${s.dataset.tt}</span></a></li>`);bar.insertAdjacentHTML('beforeend',`<a href="#${s.id}">${s.dataset.toc} ${s.dataset.tt}</a>`)});
+  const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){const id=e.target.id;$$('.toc a,.tocbar a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id));const ab=$(`.tocbar a[href="#${id}"]`);if(ab&&bar.offsetParent)bar.scrollTo({left:ab.offsetLeft-16,behavior:RM?'auto':'smooth'})}})},{rootMargin:'-40% 0px -55% 0px'});
+  secs.forEach(s=>io.observe(s));addEventListener('scroll',()=>$('#appbar').classList.toggle('raised',scrollY>8),{passive:true})}
+function initTheme(){let saved=null;try{saved=localStorage.getItem('pm-theme')}catch(e){}if(saved)document.documentElement.dataset.theme=saved;
+  $('#theme').addEventListener('click',()=>{const cur=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');const nx=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=nx;try{localStorage.setItem('pm-theme',nx)}catch(e){}})}
+
+/* =================================================================== self test (design.md §5) */
+function selfTest(){let pass=0,fail=0;const msgs=[];const ok=(c,m)=>{console.assert(c,m);if(c)pass++;else{fail++;msgs.push(m)}};const near=(a,b,t)=>Math.abs(a-b)<=t+1e-12;
+  const C1T=[['loop','none',4,1,6,4,true,false],['R','xlayer',6,1,9,6,true,false],['R','xloop',10,5,13,6,true,false],['KV','none',3,0,5,3,false,true],['KV','cur',4,1,6,4,false,true],
+    ['KV','xlayer',6,1,9,6,false,true],['KV','xloop',10,5,13,6,true,false],['UD','cur',4,1,6,4,false,true],['UD','xlayer',4,1,6,4,false,true],['UD','xloop',4,1,6,4,true,false]];
+  C1T.forEach(([v,d,a,b,c,r1,sp,mo])=>ok(visible(v,d,false,2,3).length===a&&visible(v,d,false,0,0).length===b&&visible(v,d,false,3,5).length===c&&visible(v,d,true,2,3).length===r1&&samePos(v,d)===sp&&molOk(v,d)===mo,`C1 ${v} ${d}`));
+  const close=(arr,ref,t)=>arr.length===ref.length&&arr.every((x,i)=>near(x,ref[i],t));
+  let e=E.slice(0,8),star=mol(e);ok(close(star,[.588,.429,.592,.813,.465,.707,.277,.527],.0006),'C2 z* T=8');
+  const firstOk=(rows,target)=>target.map((_,t)=>{for(let r=0;r<rows.length;r++)if(rows.slice(r).every(w=>Math.abs(w[t]-target[t])<=EPS))return r+1;return -1});
+  for(const T of [8,10]){const ee=E.slice(0,T),s=mol(ee);ok(firstOk(unroll(ee,Array(T).fill(0),T+1),s).every((r,t)=>r===t+2),`C2 zero-init check marks = {r ≥ t+2} T=${T}`);ok(firstOk(unroll(ee,loop1(ee),T+1),s).every((r,t)=>r===t+1),`C2 model-init check marks = {r ≥ t+1} T=${T}`)}
+  ok(close(unroll(e,Array(8).fill(0),9)[1],[.588,-.167,.118,.444,-.302,.191,-.407,.077],.0006),'C2 z^2');ok(close(loop1(e),[.588,.122,.104,.497,-.025,.131,-.347,-.139],.0006),'C2 z^1 model');
+  {const rows=[loop1(e)];for(let r=2;r<=9;r++)rows.push(resid(rows[rows.length-1]));ok(close(rows.map(w=>w[3]),[.497,.693,.914,.980,.985,.986,.986,.986,.986],.0006),'C2 Loop Model z_3')}
+  for(const [k,ref,pm,cm] of [[1,[.579,.168,.476,.008,.258],.488,.298],[2,[.750,.385,.652,.211,.467],.198,.081]]){const {pre,z}=hybrid(e,3,k),cr=contUnroll(e,3,pre,6);
+    ok(close(z.slice(3),ref,.0006),'C2b z_hyb k='+k);ok(z.slice(3).every((_,m)=>{for(let s=0;s<cr.length;s++)if(cr.slice(s).every(w=>Math.abs(w[3+m]-z[3+m])<=EPS))return s+1===m+2;return false}),'C2b check marks = {s ≥ m+2} k='+k);
+    ok(near(Math.max(...pre.map((x,t)=>Math.abs(x-star[t]))),pm,.0015)&&near(Math.max(...z.slice(3).map((x,i)=>Math.abs(x-star[3+i]))),cm,.0015),'C2b max gaps k='+k)}
+  {let mn=1;for(let T=3;T<=10;T++){const ee=E.slice(0,T),s=mol(ee);for(const z1 of [Array(T).fill(0),loop1(ee)])unroll(ee,z1,T+1).forEach(w=>w.forEach((x,t)=>{const d=Math.abs(x-s[t]);if(d>EPS)mn=Math.min(mn,d)}));
+    for(let P=1;P<T;P++)for(const k of [1,2]){const {pre,z}=hybrid(ee,P,k);contUnroll(ee,P,pre,T-P+1).forEach(w=>w.forEach((x,t)=>{if(t<P)return;const d=Math.abs(x-z[t]);if(d>EPS)mn=Math.min(mn,d)}))}}
+    ok(mn>9e-4,'C2 min gap of non-stabilized cells = '+mn.toExponential(2))}
+  const dec=a=>a.map(r=>r.dec),kv=a=>a.map(r=>+r.kv.toFixed(3));
+  let c=costs(12,6,2,2,4096,1);ok(dec(c).join()==='12,24,24,24,12,12,18,12,12'&&kv(c).join()==='1,2,2,2,1,1,1.5,1,1'&&c[5].path===null&&c[8].path===null&&c[4].path===24&&c[7].path===18,'C3 S-size');
+  ok(c.every(r=>{const i=T7N.indexOf(r.id);return i>=0}),'C3 T7 ids');ok(near(T7[4096][7]/T7[4096][0],1.469,.0006)&&near(T7[4096][4]/T7[4096][0],.976,.0006),'C3 measured ratios');
+  c=costs(38,19,2,2,4096,1);ok(dec(c).join()==='38,76,76,76,38,38,57,38,38','C3 700M');
+  c=costs(12,6,3,1,128,4);ok(c[3].dec===36&&c[6].dec===24&&+c[6].kv.toFixed(3)===2&&c[4].path===60&&c[7].path===36,'C3 custom');
+  ok(costs(12,6,2,2,4096,3)[4].path===48&&costs(12,6,2,2,4096,3)[7].path===30,'C3 LO7 48/30');
+  ok(near(c4ratio(11,RHO),1.170,.0006)&&near(c4ratio(7,RHO),.944,.0006)&&near(c4ratio(12,RHO),1.340,.0006)&&near(c4ratio(11,1.5),.873,.0006)&&near(400/RHO,198.94,.01),'C4');
+  ok(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow: scrollWidth='+document.documentElement.scrollWidth+' innerWidth='+innerWidth);
+  const line=`selfTest: ${pass} passed, ${fail} failed`;console.log(line,msgs);document.title=line;$('#selftest').textContent=line+(msgs.length?' · '+msgs.join(' | '):'')}
+
+/* =================================================================== boot */
+initTheme();initToc();initC1();initC2a();initC2b();initC3();initC4();renderTimeline();renderStatic();
+requestAnimationFrame(()=>requestAnimationFrame(()=>{booted=true}));
+let lastW=innerWidth,rz=0;
+addEventListener('resize',()=>{if(innerWidth===lastW)return;lastW=innerWidth;cancelAnimationFrame(rz);rz=requestAnimationFrame(()=>{renderC1();renderC2a();renderC2b();renderStatic()})});
+function renderMath(){if(typeof renderMathInElement!=='function')return;renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],ignoredTags:['script','noscript','style','textarea','pre','code','svg'],throwOnError:false})}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',renderMath);else renderMath();
+addEventListener('load',()=>{if(!document.querySelector('.katex'))renderMath();if(/[?&]test\b/.test(location.search))selfTest()});
+})();
+</script>
+</body>
+</html>

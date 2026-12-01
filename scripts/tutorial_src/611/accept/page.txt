@@ -1,0 +1,706 @@
+Mixture-of-Loops Transformer
+
+跳到內容
+
+ No. 611
+ Mixture-of-Loops Transformer：迴圈之間傳遞 KV
+
+00 摘要01 注意力與 KV cache02 迴圈 Transformer03 MoLA04 回饋介面05 消融06 三角遞迴07 loop forcing08 U-MoLT09 解碼排程10 規模實驗11 實作12 研究脈絡13 選擇與限制
+
+00摘要
+01注意力與 KV cache
+02迴圈 Transformer
+03MoLA
+04回饋介面
+05消融
+06三角遞迴
+07loop forcing
+08U-MoLT
+09解碼排程
+10規模實驗
+11實作
+12研究脈絡
+13選擇與限制
+
+ No. 611 · 互動教學 · arXiv 2611.34923 · 2026
+
+ Mixture-of-Loops Transformer：迴圈之間傳遞 KV
+
+ 這篇論文讓迴圈 Transformer 在迴圈之間傳遞鍵與值，使每個新 token 解碼時只需走一次共享層堆疊。
+
+ Lianghui Zhu、Shijie Wang、Xinggang Wang、Jinze Bai、Bo Wang、Xiang Bai（2026）〈Mixture-of-Loops Transformer〉
+
+ 論文提出三個變體。MoLT-KV：每個迴圈從頭開始，只讀前一迴圈在較早位置留下的記憶。U-MoLT：把 MoLT-KV 當成前半段，後半段只負責預測下一個 token。MoLT-R：保留上一迴圈的輸出，並讀它各層的記憶。右圖是 MoLT-KV 中一個查詢能讀到的內容，第 03 節的互動圖會逐格說明。
+
+ 查詢本迴圈同一位置的層前一迴圈在較早位置的記憶同一位置不讀
+
+ 01 · 傳遞什麼迴圈 Transformer 把同一組層重複執行。這篇論文讓迴圈之間傳遞每一層算出的鍵與值（KV），而不只傳遞上一迴圈的輸出向量。
+
+ 02 · 一次遍歷MoLT-KV 與 U-MoLT 的迴圈部分（U-MoLT 稱為編碼器）每個迴圈都從 token 嵌入重新開始；從前一迴圈只讀較早位置的記憶，不讀同一位置。因此生成時每個新 token 只需執行一次共享層堆疊。
+
+ 03 · 數字7 億參數規模：U-MoLT 用 232.8B token 達到基準 OLMo3 用 400B token 的驗證損失，但每個 token 的訓練計算量是 2.01 倍。約 1.1 億參數（S-size）：U-MoLT 以 MoL-Hybrid-2 排程處理 4,096-token 提示再生成 64 個 token，總時間 996.6 ms，與基準的 1,000.6 ms 相當。
+
+ 閱讀原文 arXiv ↗
+ 在關聯圖中查看
+ 研究筆記總覽
+ 程式碼 ↗
+
+ 01 · 注意力與 KV cache
+
+ 因果注意力用鍵與值讀取較早位置
+
+ Transformer 語言模型讀入一串 token x0,…,xT−1 $x_0,\dots,x_{T-1}$ ​,…,xT−1​↗（T $T$ 是序列長度），在每個位置 t $t$ 預測下一個 token xt+1 $x_{t+1}$ ​。模型由 L $L$ 層堆疊而成，層索引寫作 ℓ∈{0,…,L−1} $\ell\in\{0,\dots,L-1\}$ 。每一層包含一個注意力子層與一個前饋子層（feed-forward network，FFN），本頁把這樣的一層稱為一個區塊。每個子層的輸出會加回它自己的輸入，這條逐層累加的向量稱為殘差流（residual stream）。
+
+ 注意力子層先用三個投影矩陣 WQ,WK,WV $W_Q,W_K,W_V$ ​,WK​,WV​ 把每個位置的層輸入變成查詢 q $q$ 、鍵 k $k$ 與值 v $v$ 。位置 t $t$ 的輸出是較早位置的值的加權平均：
+
+ ot=∑j≤texp⁡ ⁣(h−1/2qt⊤kj)∑j′≤texp⁡ ⁣(h−1/2qt⊤kj′)  vj $o_t=\sum_{j\le t}\frac{\exp\!\big(h^{-1/2}q_t^\top k_j\big)}{\sum_{j'\le t}\exp\!\big(h^{-1/2}q_t^\top k_{j'}\big)}\;v_j$ ​=j≤t∑​∑j′≤t​exp(h−1/2qt⊤​kj′​)exp(h−1/2qt⊤​kj​)​vj​
+標準注意力
+
+ 其中 j $j$ 是被讀取的位置，h $h$ 是每個注意力 head 的向量維度；實際模型有多個 head 各自計算，再把結果串接。只允許 j≤t $j\le t$ 的限制稱為因果遮罩（causal mask），它保證預測 xt+1 $x_{t+1}$ ​ 時看不到未來。
+
+ 生成文字分兩個階段。預填（prefill）一次平行處理整段提示；之後每個解碼步只處理一個新 token。較早位置的 kj,vj $k_j,v_j$ ​,vj​ 不會再改變，所以每一層把它們保存下來，稱為 KV cache；新 token 只需計算自己的一列 q,k,v $q,k,v$ ，再讀快取。KV cache 的大小與層數、序列長度成正比，是推論記憶體的主要成本。
+
+ 本頁還會用到兩個標準元件。RMSNorm 把向量除以它的均方根，再乘上可學習的增益，下文記作 Norm $\mathrm{Norm}$ 。RoPE（rotary position embedding）依位置旋轉 q $q$ 與 k $k$ ，使 qt⊤kj $q_t^\top k_j$ ⊤​kj​ 只取決於相對位移 t−j $t-j$ 。
+
+ 02 · 迴圈 Transformer
+
+ 迴圈 Transformer 重複使用同一組層
+
+ 迴圈 Transformer（looped Transformer）把同一組 L $L$ 層重複執行 N $N$ 次。每次執行稱為一個迴圈（loop），以 r=1,…,N $r=1,\dots,N$ 編號；r>1 $r>1$ 的迴圈稱為回饋迴圈（feedback loop）。執行一次整個共享堆疊稱為一次遍歷（traversal）。同一迴圈內各層參數不同，但跨迴圈共享，所以 N $N$ 個迴圈不增加參數，只增加計算量（Sec. 3.1）。
+
+ 符號：e(xt) $e(x_t)$ ​) 是 token 嵌入；Xtr,ℓ $X^{r,\ell}_t$ r,ℓ​ 是第 r $r$ 迴圈、位置 t $t$ 進入第 ℓ $\ell$ 層的殘差流；zr=Norm(Xr,L) $z^r=\mathrm{Norm}(X^{r,L})$ =Norm(Xr,L) 是第 r $r$ 迴圈的正規化輸出。
+
+ 標準做法稱為 loop residual：第 1 迴圈從 Xt1,0=e(xt) $X^{1,0}_t=e(x_t)$ 1,0​=e(xt​) 開始，之後每個迴圈把上一迴圈的輸出直接當輸入，Xtr,0=ztr−1 $X^{r,0}_t=z^{r-1}_t$ r,0​=ztr−1​。論文的非迴圈基準是 OLMo3 架構；把它以 loop residual 執行 2 次的版本稱為 Loop Model（Table 7 寫作 Loop OLMo3）。在約 1.1 億參數的消融中，2 個迴圈讓預測變好，但每次更新的時間從 494 ms 增為 942 ms（Table 2）。
+
+ 作者指出 loop residual 有兩個瓶頸（Sec. 1）。第一是表達力：每個迴圈的所有計算都被反覆壓縮進同一條殘差流，造成資訊稀釋（information dilution）與表示退化；中間層的表示也不保留給後續迴圈直接讀取。第二是效率：位置 t $t$ 在第 r $r$ 迴圈的輸入是它自己在第 r−1 $r-1$ 迴圈的輸出，本頁稱為同位置跨迴圈依賴。因此推論時，每個新 token 必須依序跑完所有迴圈；固定 2 迴圈的解碼需要 2 倍的遍歷，也要為每個迴圈各存一份 KV cache。作者因此提出的問題是：迴圈之間應該傳遞什麼？
+
+ 延伸閱讀：跨層權重共享的起點、Looped 語言模型的規模化
+
+ 03 · MoLA
+
+ MoLA 用一個 softmax 同時讀序列與深度來源
+
+ MoLT 的回答是：在迴圈之間傳遞已經算好的鍵與值（KV），讓後面的層與迴圈選擇性地重用。核心元件是 MoLA（Mixture-of-Loops Attention）。
+
+ 第 ℓ $\ell$ 層有自己的投影矩陣 WQℓ $W^\ell_Q$ ℓ​、WK,locℓ $W^\ell_{K,\mathrm{loc}}$ ℓ​、WV,locℓ $W^\ell_{V,\mathrm{loc}}$ ℓ​（也就是 01 節的 WQ,WK,WV $W_Q,W_K,W_V$ ​,WK​,WV​ 加上層標記）。由層輸入算出的 KV 稱為 local KV：
+
+ kj,locr,ℓ=RoPEj(Norm(Xjr,ℓWK,locℓ)),vj,locr,ℓ=Xjr,ℓWV,locℓ $k^{r,\ell}_{j,\mathrm{loc}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(X^{r,\ell}_jW^\ell_{K,\mathrm{loc}})\big),\qquad v^{r,\ell}_{j,\mathrm{loc}}=X^{r,\ell}_jW^\ell_{V,\mathrm{loc}}$ r,ℓ​=RoPEj​(Norm(Xjr,ℓ​WK,locℓ​)),vj,locr,ℓ​=Xjr,ℓ​WV,locℓ​
+Eq. 3
+
+ 某一層自己在位置 t $t$ 的 local KV 稱為它的 own KV。MoLA 把可讀的 KV 分成兩類：序列來源 S $S$ 沿著位置提供上下文（其他位置 j $j$ 的 KV）；深度來源 D $D$ 提供同一位置 t $t$ 在其他層算出的 local KV，使中間層的表示可以被直接讀取。產生 local KV 的層稱為寫入者（writer），讀取它的層稱為讀者（reader）；local KV 在寫入者的注意力更新之前就已算出，保留到最後一個讀者用完為止。符號 ⊔ $\sqcup$ 表示把 KV 集合串接。查詢與聯合注意力為：
+
+ qtr,ℓ=RoPEt(Norm(Xtr,ℓWQℓ)),s(q,k)=h−1/2q⊤k $q^{r,\ell}_t=\mathrm{RoPE}_t\big(\mathrm{Norm}(X^{r,\ell}_tW^\ell_Q)\big),\qquad s(q,k)=h^{-1/2}q^\top k$ r,ℓ​=RoPEt​(Norm(Xtr,ℓ​WQℓ​)),s(q,k)=h−1/2q⊤k
+Eq. 5
+
+ otr,ℓ=∑(k,v)∈Str,ℓ⊔Dtr,ℓexp⁡(s(qtr,ℓ,k)) v∑(k,v)∈Str,ℓ⊔Dtr,ℓexp⁡(s(qtr,ℓ,k)) $o^{r,\ell}_t=\frac{\sum_{(k,v)\in S^{r,\ell}_t\sqcup D^{r,\ell}_t}\exp\big(s(q^{r,\ell}_t,k)\big)\,v}{\sum_{(k,v)\in S^{r,\ell}_t\sqcup D^{r,\ell}_t}\exp\big(s(q^{r,\ell}_t,k)\big)}$ r,ℓ​=∑(k,v)∈Str,ℓ​⊔Dtr,ℓ​​exp(s(qtr,ℓ​,k))∑(k,v)∈Str,ℓ​⊔Dtr,ℓ​​exp(s(qtr,ℓ​,k))v​
+Eq. 5
+
+ 序列 KV 與深度 KV 串接成一個集合，用同一個 softmax 計算權重；論文沒有另外學一個「各迴圈占多少」的閘門，比重完全由查詢與各個 key 的內積決定（沿用 MoDA 的序列–深度聯合正規化）。因為共用 softmax，序列來源與深度來源的 logit 尺度會直接影響兩者分到的權重，所以每個 query head 與 key head 各自做 affine RMS 的 QK 正規化，再套 RoPE。深度 key 保留寫入者當時的正規化與旋轉，讀者直接重用，不再正規化（Sec. 3.2）。本頁推導深度 KV 都在位置 t $t$ ，查詢也在 t $t$ ；RoPE 只取決於相對位移，位移為 0，所以深度 logit 不受 RoPE 影響。
+
+ 三個變體各讀哪些 KV
+
+ 在這個介面上，論文定義三個變體（Fig. 1、Fig. 3）。這裡先用文字說明，完整式子在 04 節。
+
+ MoLT-R：保留 loop residual（下一迴圈的輸入仍是 ztr−1 $z^{r-1}_t$ r−1​），另外讀目前迴圈較早層與前一迴圈全部層在位置 t $t$ 的 local KV。
+
+ MoLT-KV：每個迴圈都從嵌入重新開始（embedding restart），輸入一律是 e(xt) $e(x_t)$ ​)。上一迴圈的資訊只經由 memory KV 傳入：由前一迴圈輸出 zjr−1 $z^{r-1}_j$ r−1​ 另以一組投影算出的 KV，而且只讀 j<t $j<t$ 的位置，稱為嚴格前綴（strict prefix）。位置 t $t$ 自己的資訊改由目前迴圈在位置 t $t$ 的深度 KV（含 own KV）提供。這種回饋形式稱為 loop KV。
+
+ U-MoLT：把迴圈的 MoLT-KV 當作編碼器，後面再接一個不迴圈的解碼器。解碼器只讀由本迴圈輸出 zr $z^r$ 每層各自投影出的 decoder KV，位置為 j≤t $j\le t$ ；論文 Table 2 稱這種每層獨立投影的方式為 re-proj.。細節在 08 節。
+
+ 後面反覆出現的目標是 MoL decoding（Mixture-of-Loops decoding，單次遍歷解碼）：生成時每個新 token 只做一次遍歷，從快取讀前綴記憶，不再為同一個 token 跑多個迴圈。它的前提是沒有同位置跨迴圈依賴；06 節證明 loop KV 滿足這個前提，09 節講實際排程。
+
+ 下面的互動圖用到論文 Table 2 的兩組設定。深度來源有四個選項：無；本層（cur. layer，只讀 own KV）；跨層（X layer，加上目前迴圈較早層）；跨迴圈（X loop，再加上前一迴圈全部層）。放置方式有兩種：dense 放置是每一層都用 MoLA；sparse 放置是隔層使用 MoLA，其餘層保留一般因果自注意力。讀數中的 CE 是驗證集上 next-token 預測的交叉熵（cross-entropy），越低越好。
+
+ MoLT-R（跨迴圈）
+
+讀目前迴圈同一層的較早位置，以及同一位置的較早層與前一迴圈全部層。
+
+ MoLT-KV（跨層）
+
+讀前一迴圈輸出在較早位置的 memory KV，以及本迴圈同一位置的層 0 到目前層。
+
+ U-MoLT 解碼器
+
+只讀本迴圈輸出 zr $z^r$ 在 j≤t $j\le t$ 的 decoder KV。
+
+ C1一個查詢看得到哪些 KV
+
+ 選一個變體與深度來源；點目前迴圈的格子（或在圖上用方向鍵）移動查詢。上塊是目前迴圈 r，下塊是前一迴圈 r − 1，每塊最上面一列是迴圈輸出 z。
+
+ 查詢 Q序列 KV目前迴圈深度 KV前一迴圈深度 KVmemory KVdecoder KV被排除的同一位置
+
+ 變體
+Loop ModelMoLT-RMoLT-KVU-MoLT 解碼器
+
+ 深度來源
+無本層跨層跨迴圈
+
+ 迴圈
+r = 1r > 1
+
+ 查詢層 ℓ2
+
+ 查詢位置 t3
+
+ LO4 範例：MoLT-R（10）LO4 範例：MoLT-KV（6）
+
+ 可讀 KV：共 10 個
+序列 KV 4、目前迴圈深度 KV 2、前一迴圈深度 KV 4
+✗ 同位置跨迴圈依賴：有✗ 支援 MoL 單次遍歷：否
+Table 2　dense (5) 3.284　/　sparse (6) 3.286
+（單迴圈基準 3.318）
+
+ L = 4、T = 6（與 Fig. 3 相同）。可見集合依 Sec. 3.1–3.2 的定義計數；兩個徽章對回饋迴圈 r > 1 判定。U-MoLT 解碼器的可見集合與編碼器深度來源無關，編碼器設定只影響徽章與 Table 2 對照列。Table 2 數值為 S-size、3B token 訓練後的最終迴圈 CE。
+
+ 以 Fig. 3 的查詢為例（層 ℓ=2 $\ell=2$ 、位置 t=3 $t=3$ 、回饋迴圈 r>1 $r>1$ 、L=4 $L=4$ ）。MoLT-R（含前一迴圈來源，即跨迴圈）讀 10 個 KV：目前迴圈第 2 層 j≤3 $j\le3$ 的 4 個序列 KV、目前迴圈第 0–1 層在位置 3 的 2 個深度 KV、前一迴圈 4 層在位置 3 的 4 個深度 KV。MoLT-KV（full-history 預設，即跨層）讀 6 個：由 zr−1 $z^{r-1}$ 投影、j<3 $j<3$ 的 3 個 memory KV，以及目前迴圈第 0–2 層在位置 3 的 3 個深度 KV（含 own KV）。互動圖中「MoLT-KV＋跨迴圈」也讀 10 個，但那是 Table 2 的延伸消融，不是 MoLT-KV 的預設；它讀前一迴圈同一位置的 KV，因此有同位置跨迴圈依賴，失去 MoL decoding 的資格。
+
+ 延伸閱讀：沿深度方向的注意力：MoDA 與 Attention Residuals
+
+ 04 · 回饋介面的式子
+
+ 兩種回饋介面的完整式子
+
+ 本節把 03 節的文字規則寫成式子。深度來源中的層索引寫作 i $i$ （論文用 k $k$ ；本頁改用 i $i$ ，避免與 09 節的預填迴圈數 k $k$ 混淆）。
+
+ SX $S_X$ ​：目前迴圈第 ℓ $\ell$ 層在 j≤t $j\le t$ 的 local KV（MoLT-R 的序列來源）。
+
+ Dcur<ℓ $D^{<\ell}_{\mathrm{cur}}$ <ℓ​：目前迴圈較早層 i<ℓ $i<\ell$ 在位置 t $t$ 的 local KV。
+
+ Dcur $D_{\mathrm{cur}}$ ​：目前迴圈 i≤ℓ $i\le\ell$ 層在位置 t $t$ 的 local KV，含 own KV。
+
+ Dprev $D_{\mathrm{prev}}$ ​：前一迴圈全部 L $L$ 層在位置 t $t$ 的 local KV。
+
+ Smem $S_{\mathrm{mem}}$ ​：由前一迴圈輸出 zjr−1 $z^{r-1}_j$ r−1​ 投影、只在 j<t $j<t$ 的 memory KV。
+
+ WK,memℓ,WV,memℓ $W^\ell_{K,\mathrm{mem}},W^\ell_{V,\mathrm{mem}}$ ℓ​,WV,memℓ​：第 ℓ $\ell$ 層專門產生 memory KV 的鍵、值投影矩陣，與 local KV 的 WK,locℓ,WV,locℓ $W^\ell_{K,\mathrm{loc}},W^\ell_{V,\mathrm{loc}}$ ℓ​,WV,locℓ​ 不同。
+
+ FFNℓ $\mathrm{FFN}_\ell$ ​：第 ℓ $\ell$ 層的前饋子層；X^tr,ℓ $\widehat X^{r,\ell}_t$ tr,ℓ​：注意力更新後、FFN 之前的殘差流。
+
+ MoLAℓ(X,S,D) $\mathrm{MoLA}_\ell(X,S,D)$ ​(X,S,D) 表示：查詢由 X $X$ 投影，讀取 S⊔D $S\sqcup D$ ，回傳 Eq. 5 的輸出經 head 串接與輸出投影後的結果。MoLT-R（loop residual）為：
+
+ Xtr,0={e(xt),r=1ztr−1,r>1 $X^{r,0}_t=\begin{cases}e(x_t),&r=1\\ z^{r-1}_t,&r>1\end{cases}$ r,0​={e(xt​),ztr−1​,​r=1r>1​
+Eq. 1
+
+ X^tr,ℓ=Xtr,ℓ+MoLAℓ(Xtr,ℓ, SX, Dcur<ℓ⊔Dprev),Xtr,ℓ+1=X^tr,ℓ+FFNℓ(X^tr,ℓ),zr=Norm(Xr,L) $\widehat X^{r,\ell}_t=X^{r,\ell}_t+\mathrm{MoLA}_\ell\big(X^{r,\ell}_t,\,S_X,\,D^{<\ell}_{\mathrm{cur}}\sqcup D_{\mathrm{prev}}\big),\quad X^{r,\ell+1}_t=\widehat X^{r,\ell}_t+\mathrm{FFN}_\ell(\widehat X^{r,\ell}_t),\quad z^r=\mathrm{Norm}(X^{r,L})$ tr,ℓ​=Xtr,ℓ​+MoLAℓ​(Xtr,ℓ​,SX​,Dcur<ℓ​⊔Dprev​),Xtr,ℓ+1​=Xtr,ℓ​+FFNℓ​(Xtr,ℓ​),zr=Norm(Xr,L)
+Eq. 1
+
+ own KV 已包含在 SX $S_X$ ​ 中，所以不再加入 Dcur<ℓ $D^{<\ell}_{\mathrm{cur}}$ <ℓ​。Dprev $D_{\mathrm{prev}}$ ​ 保留前一迴圈各層原本的投影，不從迴圈輸出重新投影；前一迴圈已經完成，所以可以讀比目前讀者更深的層。第 1 迴圈 Dprev=∅ $D_{\mathrm{prev}}=\varnothing$ ​=∅。MoLT-R 不增加參數。MoLT-KV（loop KV）在回饋迴圈 r>1 $r>1$ 為：
+
+ Xtr,0=e(xt),X^tr,ℓ=Xtr,ℓ+MoLAℓ(Xtr,ℓ, Smem, Dcur) $X^{r,0}_t=e(x_t),\qquad \widehat X^{r,\ell}_t=X^{r,\ell}_t+\mathrm{MoLA}_\ell\big(X^{r,\ell}_t,\,S_{\mathrm{mem}},\,D_{\mathrm{cur}}\big)$ r,0​=e(xt​),Xtr,ℓ​=Xtr,ℓ​+MoLAℓ​(Xtr,ℓ​,Smem​,Dcur​)
+Eq. 2
+
+ kj,memr,ℓ=RoPEj(Norm(zjr−1WK,memℓ)),vj,memr,ℓ=zjr−1WV,memℓ,j<t $k^{r,\ell}_{j,\mathrm{mem}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(z^{r-1}_jW^\ell_{K,\mathrm{mem}})\big),\qquad v^{r,\ell}_{j,\mathrm{mem}}=z^{r-1}_jW^\ell_{V,\mathrm{mem}},\qquad j<t$ r,ℓ​=RoPEj​(Norm(zjr−1​WK,memℓ​)),vj,memr,ℓ​=zjr−1​WV,memℓ​,j<t
+Eq. 4
+
+ FFN 更新與 zr $z^r$ 的定義同 Eq. 1。第 1 迴圈沒有前一迴圈，改用目前迴圈 j<t $j<t$ 的序列 KV 取代 Smem $S_{\mathrm{mem}}$ ​。從嵌入重新開始去掉了位置 t $t$ 的前一迴圈殘差狀態，嚴格前綴把位置 t $t$ 排除在記憶之外；兩條規則合起來移除同位置跨迴圈依賴，同時保留跨位置的回饋。
+
+ 兩種回饋介面的差別因此是：loop residual 把上一迴圈的正規化輸出 ztr−1 $z^{r-1}_t$ r−1​ 直接當成下一迴圈第 0 層的輸入（MoLT-R 另外保留各層 local KV 供讀取）；loop KV 讓每個迴圈從 e(xt) $e(x_t)$ ​) 重新開始，上一迴圈只經由從 zr−1 $z^{r-1}$ 投影、位於 j<t $j<t$ 的 memory KV 傳遞（Eq. 1–2）。
+
+ 延伸閱讀：MoLT 的核心設計：MoLA、loop KV 與 MoL 解碼
+
+ 05 · 消融
+
+ 消融：own KV 讓嚴格前綴記憶可用
+
+ 論文在 S-size 模型上比較各種設定（Sec. 4.2）：約 1.13 億參數的 OLMo3 式骨幹，寬 768，12 層；以 FineWeb 的 3B token 訓練，2 迴圈模型的兩個迴圈損失權重為 1:1。表中 CE 是最後一個迴圈的驗證 CE。後面章節還會用到 PPL（perplexity），定義為 exp⁡(CE) $\exp(\mathrm{CE})$ 。
+
+ Table 2 摘錄（方法 (1)–(14)；U-MoLT 的 (15)–(32) 見 08 節）。ΔParams 相對同迴圈數的基準
+ 方法變體深度來源放置ΔParams (M)CE更新 (ms)
+
+ (1)OLMo3（1 迴圈）——0.0003.318494
+
+ (2)Loop Model（2 迴圈）——0.0003.299942
+
+ (3)MoLT-R跨層dense0.0003.293984
+
+ (4)MoLT-R跨層sparse0.0003.295965
+
+ (5)MoLT-R跨迴圈dense0.0003.2841,029
+
+ (6)MoLT-R跨迴圈sparse0.0003.286984
+
+ (7)MoLT-KV無dense+3.5403.322968
+
+ (8)MoLT-KV無sparse+1.7703.310954
+
+ (9)MoLT-KV本層dense+3.5403.308998
+
+ (10)MoLT-KV本層sparse+1.7703.296973
+
+ (11)MoLT-KV跨層dense+3.5403.3021,051
+
+ (12)MoLT-KV跨層sparse+1.7703.291997
+
+ (13)MoLT-KV跨迴圈dense+3.5403.2971,101
+
+ (14)MoLT-KV跨迴圈sparse+1.7703.2861,018
+
+ MoLT-KV 的嚴格前綴排除了位置 t $t$ ，own KV 提供目前 token 自己的輸入，並讓 t=0 $t=0$ 時每層的 KV 集合仍非空（Sec. B.1）。Table 2 支持這個設計：加入 own KV 使 CE 從 3.322 降到 3.308（dense，(7)→(9)），從 3.310 降到 3.296（sparse，(8)→(10)）。沒有深度來源時，回饋層退化成無法讀目前位置 KV 的嚴格前綴 cross-attention；dense 的 (7) 甚至比單迴圈的 3.318 差，sparse 的 (8) 則仍比單迴圈好。論文沒有說明 (7)(8) 在 t=0 $t=0$ 如何處理。
+
+ 深度來源越完整，CE 越低：無 → 本層 → 跨層 → 跨迴圈逐步下降，而讀較早層與前一迴圈不增加參數。MoLT-R 以 dense 放置最好；MoLT-KV 則在 4 種來源下都是 sparse 放置較好，CE 低 0.011–0.012，並少 1.770M 參數。memory KV 的投影是額外參數：MoLT-KV dense 放置 +3.540M、sparse 放置 +1.770M。兩種回饋形式的比較也取決於放置：跨迴圈＋dense 時 MoLT-R（3.284）優於 MoLT-KV（3.297），跨層＋sparse 時 MoLT-KV（3.291）優於 MoLT-R（3.295）。
+
+ 跨迴圈的設定讀前一迴圈在同一位置的 local KV，所以只有本層、跨層這兩種目前迴圈的變體支援 MoL decoding（Sec. 4.2 末段）。推定Sec. B.3 指出每個 MoLA 層的 memory 投影有 2DHkvh $2DH_{kv}h$ ​h 個參數（寬度 D $D$ 、KV head 數 Hkv $H_{kv}$ ​）。以 3.540M=12×2×768×Hkvh $3.540\text{M}=12\times2\times768\times H_{kv}h$ ​h 反推，S-size 的 Hkvh≈192 $H_{kv}h\approx192$ ​h≈192；此式只計 K、V 的 memory 投影，假設 12 層都有，忽略 QK 正規化的增益等小參數。論文沒有寫明 S-size 的 head 數。
+
+ 06 · 嚴格三角遞迴
+
+ 嚴格三角遞迴讓每個 token 只需一次遍歷
+
+ 在 loop KV 中，從嵌入重新開始固定了 Xtr,0=e(xt) $X^{r,0}_t=e(x_t)$ r,0​=e(xt​)，嚴格前綴使 Smem $S_{\mathrm{mem}}$ ​ 只用 z<tr−1 $z^{r-1}_{<t}$ r−1​，深度 KV 只來自同一位置的層 i≤ℓ $i\le\ell$ ；投影、RoPE、正規化與 FFN 也都是逐位置計算。因此每個回饋迴圈可以寫成一個映射 Ft $F_t$ ​：
+
+ ztr=Ft(xt,  z<tr−1),r≥2 $z^r_t=F_t\big(x_t,\;z^{r-1}_{<t}\big),\qquad r\ge2$ r​=Ft​(xt​,z<tr−1​),r≥2
+Eq. 9
+
+ 參數與深度來源的選擇和迴圈索引無關，所以 Ft $F_t$ ​ 對所有 r≥2 $r\ge2$ 相同。依賴關係是「位置 t $t$ 只依賴較早位置的上一迴圈輸出」，沒有對角線，稱為嚴格三角（strictly triangular）。
+
+ Prop. 1（假設：輸入固定、Eq. 9 的共享映射是確定性的、Dcur $D_{\mathrm{cur}}$ ​ 含 own KV）：存在唯一的穩定解 zt⋆=Ft(xt,z<t⋆) $z^\star_t=F_t(x_t,z^\star_{<t})$ ⋆​=Ft​(xt​,z<t⋆​)；從任何第 1 迴圈狀態 z1 $z^1$ 出發，位置 t $t$ 在每個 r≥t+2 $r\ge t+2$ 都等於 zt⋆ $z^\star_t$ ⋆​。證明是對 t $t$ 歸納：t=0 $t=0$ 沒有記憶參數，所以 r≥2 $r\ge2$ 時 z0r=F0(x0)=z0⋆ $z^r_0=F_0(x_0)=z^\star_0$ r​=F0​(x0​)=z0⋆​；若所有 j<t $j<t$ 都成立，則 r≥t+2 $r\ge t+2$ 時 r−1≥j+2 $r-1\ge j+2$ ，前一迴圈的 z<tr−1=z<t⋆ $z^{r-1}_{<t}=z^\star_{<t}$ r−1​=z<t⋆​，代入 Eq. 9 得 ztr=zt⋆ $z^r_t=z^\star_t$ r​=zt⋆​。依賴圖是嚴格三角，不需要收縮（contraction，映射把差距縮小的性質）假設。本頁把迴圈數 r $r$ 稱為展開深度。
+
+ Cor. 1（再假設共享堆疊與讀出是確定性的）：從空快取依 token 順序各評估一次 F0,…,FT−1 $F_0,\dots,F_{T-1}$ ​,…,FT−1​，就得到 z⋆ $z^\star$ ——這正是 MoL decoding。位置 t $t$ 的輸出與 next-token 分布等於任何深度 r≥t+2 $r\ge t+2$ 的展開在位置 t $t$ 的輸出與分布（較早位置 j $j$ 只在 r≥j+2 $r\ge j+2$ 時相等），整段序列則等於深度 r≥T+1 $r\ge T+1$ 的展開。延伸到自迴歸生成需要 greedy 解碼或相同的取樣抽籤（matched sampling：兩種排程使用相同的取樣隨機數）。
+
+ 所以 loop KV 能單次遍歷解碼：從嵌入重新開始＋嚴格前綴使 ztr=Ft(xt,z<tr−1) $z^r_t=F_t(x_t,z^{r-1}_{<t})$ r​=Ft​(xt​,z<tr−1​)，在上述假設下從任何 z1 $z^1$ 出發，位置 t $t$ 在 r≥t+2 $r\ge t+2$ 等於唯一穩定解 zt⋆ $z^\star_t$ ⋆​，而依 token 順序各評估一次 Ft $F_t$ ​ 就得到 z⋆ $z^\star$ 。loop residual 沒有這種三角結構（每一格依賴自己上一迴圈），所以沒有 t+2 $t+2$ 這類有限步保證。
+
+ 本頁推導若 z1 $z^1$ 不是任意值，而是模型自己的第 1 迴圈：t=0 $t=0$ 時第 1 迴圈與 F0 $F_0$ ​ 的計算相同（兩者的序列來源都為空、參數相同），所以 z01=z0⋆ $z^1_0=z^\star_0$ 1​=z0⋆​，歸納後界變成 r≥t+1 $r\ge t+1$ （整段序列為 r≥T $r\ge T$ ）。兩項限制：此推導只依據 Sec. 3.1「第 1 迴圈使用相同的 MoLA 更新，只以 j<t $j<t$ 的目前迴圈序列 KV 取代 Smem $S_{\mathrm{mem}}$ ​」，而 Sec. B.1 另稱之為 distinct first-loop initialization；它也只對目前迴圈的深度來源（本層、跨層）成立。下面的玩具依定義滿足前提，不能用來檢驗前提。
+
+ C2a穩定解在 r ≥ t + 2 之後不再改變
+
+ 每一格是第 r 迴圈、位置 t 的輸出。標 ✓ 的格子與底列的 z*（MoL：每個位置各算一次）相同；虛線是 Prop. 1 的界。
+
+可左右捲動
+
+ ✓ 等於 z*（d ≤ 10⁻¹²）e−1 … <e−4：d 的冪次，底色越深差越大Prop. 1 的界
+
+ 架構
+loop KV（MoLT-KV）loop residual
+
+ 序列長度 T8
+
+ 第 1 迴圈
+任意初值 z¹ = 0模型自己的第 1 迴圈
+
+ MoL：算下一個位置全部重設
+
+ 第 2 迴圈、位置 1：z = -0.167，z* = 0.429，d = 6.0e−1，等於 z*：否
+MoL：8 次 F 評估（已算 8）；展開到 r = 9：第 1 迴圈之後 8 個迴圈 × 8 個位置 = 64 次
+
+ 本頁推導純量玩具，不是論文的模型，也沒有訓練；只保留從嵌入重新開始、嚴格前綴與 own KV 三個結構。一次遍歷 = tanh(eₜ + G·attn)，查詢 eₜ，來源為記憶 pⱼ（j < t，logit 加近期偏置 −λ(t−1−j)）與 own KV eₜ（logit 加 −β）；e = [0.27, −0.12, 0.09, 0.36, −0.24, 0.15, −0.33, 0.06, 0.21, −0.18]，G = 1.5、β = 1、λ = 1。差距 d = |z − z*|；d ≤ ε = 10⁻¹² 時標 ✓（容許誤差判定），否則依 d 的冪次分 5 級並在格內印出。
+
+ 單次遍歷不等於只有一個迴圈的深度。定義位置距離 Δ=t−j $\Delta=t-j$ ，以及因果路徑深度：從較早位置的輸入 xj $x_j$ ​ 到位置 t $t$ 的輸出，一條計算路徑最多經過幾個區塊。非迴圈 L $L$ 層 Transformer 中，第 ℓ $\ell$ 層只讀較早位置第 ℓ $\ell$ 層的 KV，資訊不會從深層流回淺層，所以任何因果路徑最多經過 L $L$ 個區塊。MoL decoding 下，MoLT-KV 從位置 j $j$ 到 t $t$ 的最長路徑為 (t−j+1)L $(t-j+1)L$ ：每個中間 token 的 z⋆ $z^\star$ 都建立在更早的穩定輸出上。因為 t−j+1≥2 $t-j+1\ge2$ ，它至少等於固定 2 迴圈的 2L $2L$ 。例如 L=12 $L=12$ 、Δ=3 $\Delta=3$ 時為 48（Sec. B.1）。loop KV 用「跨 token 的記憶遞迴」取代「同一 token 的重複迴圈」。
+
+ 延伸閱讀：前綴回饋與記憶：Transformer-XL 與 Feedback Transformer
+
+ 07 · loop forcing
+
+ loop forcing 平行訓練跨 token 的遞迴
+
+ MoLT 對每個迴圈都監督 next-token 預測（Sec. 3.4）：
+
+ Lr=−1∣Ω∣∑t∈Ωlog⁡pθr(xt+1∣x≤t),L=∑r=1NαrLr,αr=wr∑k=1Nwk $\mathcal L_r=-\frac1{|\Omega|}\sum_{t\in\Omega}\log p^r_\theta(x_{t+1}\mid x_{\le t}),\qquad \mathcal L=\sum_{r=1}^N\alpha_r\mathcal L_r,\qquad \alpha_r=\frac{w_r}{\sum_{k=1}^Nw_k}$ ​=−∣Ω∣1​t∈Ω∑​logpθr​(xt+1​∣x≤t​),L=r=1∑N​αr​Lr​,αr​=∑k=1N​wk​wr​​
+Eq. 8
+
+ Ω $\Omega$ 是有效預測位置的集合，pθr $p^r_\theta$ r​ 是第 r $r$ 迴圈的 next-token 分布，wr $w_r$ ​ 是未正規化的迴圈權重，αr $\alpha_r$ ​ 是正規化後的權重。
+
+ 對 MoLT-KV 與 U-MoLT，每個迴圈的權重都為正的 Eq. 8 即稱 loop forcing。它類比 teacher forcing（訓練時以真實前綴、而不是模型自己生成的前綴當輸入）：回饋迴圈以前一迴圈的嚴格前綴 memory KV 在所有位置平行計算，不用先依序算出 z⋆ $z^\star$ 。直接訓練 zt⋆=Ft(xt,z<t⋆) $z^\star_t=F_t(x_t,z^\star_{<t})$ ⋆​=Ft​(xt​,z<t⋆​) 需要沿序列 T $T$ 個循序步驟；loop forcing 把它化為 N $N$ 次平行計算。跨迴圈的梯度可以開放（後面迴圈的損失也修正前面迴圈的輸出），也可以截斷（detached）。
+
+ 代價是一個類似 exposure bias（訓練與生成時輸入來源不同所造成的落差）的問題（Sec. B.2）：2 迴圈訓練時，Ft $F_t$ ​ 只看過由 z1 $z^1$ 投影的記憶，而 z1 $z^1$ 不是 Ft $F_t$ ​ 產生的；MoL 解碼時，Ft $F_t$ ​ 讀的是自己較早的輸出。作者列出三個幫助對齊的設計：(1) 每個迴圈都經同一個預測讀出（共享讀出）受監督，促使 z1 $z^1$ 與 z2 $z^2$ 對齊；(2) 從嵌入重新開始，使每個 token 的殘差流錨定在 e(xt) $e(x_t)$ ​)，較早的輸出只經 softmax 注意力進入，不覆寫目前 token 的殘差流；(3) 輸出正規化與 QK 正規化讓活化與注意力 logit 在任意長的遞迴歷史中保持有界。作者也明說，2 迴圈訓練只監督一步回饋（z1→z2 $z^1\to z^2$ →z2），不訓練更長鏈的額外增益。
+
+ 迴圈損失權重是一個取捨（Table 3，設定為 U-MoLT、sparse 放置、跨層、re-proj.）：權重 1:1、1:2、1:4 時，迴圈 1 的 CE 為 3.306、3.315、3.322，迴圈 2 的 CE 為 3.279、3.276、3.272；加重迴圈 2 降低迴圈 2 的 CE，但提高迴圈 1 的 CE。
+
+ 08 · U-MoLT
+
+ U-MoLT 把記憶建構與預測讀出分開
+
+ U-MoLT 的編碼器有 LE $L_E$ ​ 層 MoLA（loop KV），解碼器有 LD $L_D$ ​ 層，LE+LD=L $L_E+L_D=L$ ​+LD​=L。解碼器每層做因果 cross-attention：查詢來自解碼器自己的殘差流 Yr,d $Y^{r,d}$ （d $d$ 是解碼器層索引），KV 來自編碼器輸出。解碼器的殘差流從未正規化的編碼器輸出 Yr,0=Xr,LE $Y^{r,0}=X^{r,L_E}$ =Xr,LE​ 開始，讀的 decoder KV 則由正規化的 zr=Norm(Xr,LE) $z^r=\mathrm{Norm}(X^{r,L_E})$ =Norm(Xr,LE​) 逐層獨立投影（Sec. 3.3）：
+
+ qtr,d=RoPEt(Norm(Ytr,dWQd)),kj,encr,d=RoPEj(Norm(zjrWK,encd)),vj,encr,d=zjrWV,encd,j≤t $q^{r,d}_t=\mathrm{RoPE}_t\big(\mathrm{Norm}(Y^{r,d}_tW^d_Q)\big),\quad k^{r,d}_{j,\mathrm{enc}}=\mathrm{RoPE}_j\big(\mathrm{Norm}(z^r_jW^d_{K,\mathrm{enc}})\big),\quad v^{r,d}_{j,\mathrm{enc}}=z^r_jW^d_{V,\mathrm{enc}},\quad j\le t$ r,d​=RoPEt​(Norm(Ytr,d​WQd​)),kj,encr,d​=RoPEj​(Norm(zjr​WK,encd​)),vj,encr,d​=zjr​WV,encd​,j≤t
+Eq. 6
+
+ pθr(⋅∣x≤t)=softmax(Norm(Htr)Wvocab),Hr={Xr,L,plain MoLTYr,LD,U-MoLT $p^r_\theta(\cdot\mid x_{\le t})=\mathrm{softmax}\big(\mathrm{Norm}(H^r_t)W_{\mathrm{vocab}}\big),\qquad H^r=\begin{cases}X^{r,L},&\text{plain MoLT}\\ Y^{r,L_D},&\text{U-MoLT}\end{cases}$ r​(⋅∣x≤t​)=softmax(Norm(Htr​)Wvocab​),Hr={Xr,L,Yr,LD​,​plain MoLTU-MoLT​
+Eq. 7
+
+ 解碼器的輸出不回饋到編碼器，也不讀其他位置的解碼器狀態。Prop. 2（解碼器省略）：固定編碼器排程時，沒有被要求預測的迴圈可以完全省略解碼器；被要求的迴圈中，只要 j≤t $j\le t$ 的 decoder KV 存在，省略其他位置的解碼器計算也不改變位置 t $t$ 的 next-token 分布。因此推論時解碼器只在最後一個預填位置與每個解碼步執行。
+
+ U-MoLT 的解碼器從未正規化的 Xr,LE $X^{r,L_E}$ ​ 出發，以因果 cross-attention 讀由 zr $z^r$ 逐層獨立投影的 decoder KV（j≤t $j\le t$ ，Eq. 6）；解碼器不回饋、不讀其他位置的解碼器狀態，所以未被要求的迴圈與位置可以省略而不改變預測（Prop. 2）。
+
+ 路徑深度也要改寫：MoL decoding 下，U-MoLT 從位置 j $j$ 到 t $t$ 的最長因果路徑為 (t−j+1)LE+LD $(t-j+1)L_E+L_D$ ​+LD​；Δ=3 $\Delta=3$ 、6+6 層時為 4×6+6=30 $4\times6+6=30$ 。固定 2 迴圈下為 2LE+LD $2L_E+L_D$ ​+LD​，等分 LE=LD=L/2 $L_E=L_D=L/2$ ​=LD​=L/2 時為 3L/2 $3L/2$ ，超過非迴圈 L $L$ 層的 L $L$ （Sec. B.1、3.5）。
+
+ decoder KV 有三種來源可比較（Table 2）：self 是各解碼器層由自己的隱藏狀態產生 KV（一般自注意力）；shared 是所有解碼器層共用一組投影讀 zr $z^r$ ；re-proj. 是每層獨立投影讀 zr $z^r$ （即 Eq. 6，03 節已介紹）。6 組對照全部是 re-proj. 優於 shared、shared 優於 self；re-proj. 比 self 低 0.014–0.021 CE，參數相同、更新時間差不到 1%；shared 省 1.475M 參數，但比 re-proj. 高 0.009–0.018。
+
+ Table 2 摘錄：U-MoLT（6+6 層）的 decoder KV 來源，方法 (15)–(32)，數值為 CE
+ 編碼器深度來源放置selfsharedre-proj.
+
+ 本層dense3.3003.2973.282
+
+ 本層sparse3.2983.2933.282
+
+ 跨層dense3.2933.2913.279
+
+ 跨層sparse3.2963.2893.279
+
+ 跨迴圈dense3.2943.2913.273
+
+ 跨迴圈sparse3.2943.2853.276
+
+ 全表最低 CE 是 (29)：跨迴圈、dense 放置、re-proj.，3.273（1,001 ms／更新，相對 2 迴圈基準 +1.771M 參數、+0.72% FLOPs）。但它讀前一迴圈同一位置的 KV，不支援 MoL decoding；支援 MoL 的最佳為跨層 re-proj. 的 (23)／(26)，3.279。
+
+ 作者認為 U-MoLT 勝過 MoLT-KV 的原因是角色解耦（Sec. 5）：一般堆疊中靠近輸出的深層同時要「把表示塌縮成 next-token 分布」與「為未來 token 保存乾淨的 KV」；MoLT-KV 的 zr $z^r$ 同時餵給詞彙投影與下一迴圈的記憶，衝突更強。U-MoLT 的 zr $z^r$ 位於網路中段，解碼器狀態從不供給未來 token 的 KV，可以專門負責預測。
+
+ 延伸閱讀：跨層 KV 共享與 YOCO
+
+ 09 · 解碼排程與成本
+
+ 三種解碼排程與推論成本
+
+ 記號：提示長度 P $P$ ；續寫位置 t≥P $t\ge P$ 以 m=t−P $m=t-P$ 編號；預填迴圈數 k∈{1,2} $k\in\{1,2\}$ 。論文比較三種排程（Sec. 3.5）。
+
+ 固定迴圈解碼：預填跑 N $N$ 次遍歷（每個迴圈內提示位置平行）；每個解碼步讓新 token 走完 N $N$ 個迴圈，每個迴圈各保留自己的前綴 KV cache。所有變體都支援；MoLT-R 只能用這種排程，因為它的同位置來源要求依序執行迴圈。
+
+ MoL decoding（純 MoL）：從空快取逐 token 處理，連提示也逐 token；每個位置一次遍歷，從 e(xt) $e(x_t)$ ​) 開始讀已完成的前綴 memory KV 與目前迴圈 local KV，再把新輸出投影成 memory KV 附加到快取。
+
+ MoL-Hybrid-k $k$ ：以 k $k$ 個迴圈平行預填，用 zk $z^k$ 投影提示的 memory KV（U-MoLT 的 decoder KV 也來自最後一個預填迴圈），之後每步一次遍歷。
+
+ zthyb=Ft(xt,  [ z<Pk, zP:t−1hyb ]),t≥P $z^{\mathrm{hyb}}_t=F_t\big(x_t,\;[\,z^k_{<P},\,z^{\mathrm{hyb}}_{P:t-1}\,]\big),\qquad t\ge P$ hyb​=Ft​(xt​,[z<Pk​,zP:t−1hyb​]),t≥P
+Eq. 10
+
+ MoL-Hybrid 的提示狀態固定在 z<Pk $z^k_{<P}$ k​ 而不是 z<P⋆ $z^\star_{<P}$ ⋆​，以「與空快取掃描完全等價」換取平行預填。Cor. 2：續寫位置 m $m$ 的輸出與分布，等於「凍結提示、只更新續寫」的任何深度 s≥m+2 $s\ge m+2$ 展開。
+
+ 兩者的差別與代價：純 MoL 從空快取逐 token 處理提示，結果等於穩定解，但長提示很慢——4,096-token 提示時 MoLT-KV 的總時間為 73.8402 s（其中預填 72.8810 s；Table 7）。MoL-Hybrid-k $k$ 以 k $k$ 個迴圈平行預填，之後每步一次遍歷，提示固定在 z<Pk $z^k_{<P}$ k​，續寫位置 m $m$ 的輸出與分布等於凍結提示、深度 s≥m+2 $s\ge m+2$ 的展開（Cor. 2）。Hybrid-1 預填最快，記憶來源與 2 迴圈訓練時相同（z1 $z^1$ ），但提示停在單迴圈深度，位置 P−1 $P-1$ 的第一個預測只有迴圈 1 的品質；Hybrid-2 在 P−1 $P-1$ 的預測與固定 2 迴圈相同，並保留 2 迴圈的提示深度（Sec. B.1）。Table 6 中兩種 Hybrid 的比較：Hybrid-1 延遲最低（MoLT-KV 16.786 對 16.852 s，U-MoLT 16.053 對 16.873 s），Hybrid-2 的 PPL 較低（MoLT-KV 27.68 對 27.71，U-MoLT 26.56 對 26.57）。相對固定 2 迴圈的 ΔPPL 有正有負（−0.012 到 +0.039），所以「較低」只指兩種 Hybrid 互比。
+
+ C2bMoL-Hybrid：續寫位置在 s ≥ m + 2 之後不再改變
+
+ 斜線欄是凍結的提示 zᵏ；其餘欄是「凍結提示、只更新續寫」的展開 s = 1, 2, …。✓ 表示該格等於 zʰʸᵇ（Eq. 10）。
+
+可左右捲動
+
+ 預填迴圈數 k
+MoL-Hybrid-1MoL-Hybrid-2
+
+ 序列長度 T8
+
+ 提示長度 P3
+
+ 展開 s = 1、位置 3（m = 0）：值 0.000，zʰʸᵇ = 0.750，d = 7.5e−1，等於 zʰʸᵇ：否
+提示位置 max |z² − z*| = 0.198
+續寫位置 max |zʰʸᵇ − z*| = 0.081
+
+ 本頁推導同 C2a 的純量玩具。提示狀態 zᵏ 一律由模型自己的第 1 迴圈出發（k = 2 時再套一次 F），因為實際預填就是這樣計算；續寫展開的初值為 0。玩具沒有經過 loop forcing 訓練，z¹、z² 沒有對齊，所以 zʰʸᵇ 與 z* 的差距大；這個差距的大小是未訓練玩具的性質。論文訓練後 MoL-Hybrid 相對固定 2 迴圈的 ΔCE 在 −0.0005 到 +0.0014（Table 6）。
+
+ 推論成本
+
+ 持久 KV（persistent KV）指跨解碼步一直保留的 KV cache。以 KV head 數 Hkv $H_{kv}$ ​ 與 head 維度 h $h$ 計，長度 T $T$ 的序列在 U-MoLT 的持久 KV 元素數為（Eq. 11）：
+
+ CNloop=2THkvh (NLE+LD),CMoL=2THkvh (LE+LD) $C_{N\text{loop}}=2TH_{kv}h\,(NL_E+L_D),\qquad C_{\mathrm{MoL}}=2TH_{kv}h\,(L_E+L_D)$ ​=2THkv​h(NLE​+LD​),CMoL​=2THkv​h(LE​+LD​)
+Eq. 11
+
+ MoLT-KV 以 L $L$ 取代 LE $L_E$ ​ 並去掉 LD $L_D$ ​ 項。MoL 與 MoL-Hybrid 的持久 KV 為 2THkvhL $2TH_{kv}hL$ ​hL，與非迴圈 L $L$ 層相同。深度注意力在 full-history 時每層讀 ℓ+1 $\ell+1$ 個深度 KV，總和 LE(LE+1)/2 $L_E(L_E+1)/2$ ​(LE​+1)/2，只占序列注意力的 O(LE/T) $O(L_E/T)$ ​/T)（Eq. 12）。下面的計算器依 Table 9、Table 12 與 Eq. 11 計算各排程的區塊數。
+
+ C3推論成本計算器
+
+ 選模型大小與排程參數。表格列出全提示預填、每步解碼的區塊數、持久 KV（相對非迴圈 L 層）與前文的因果路徑深度。
+
+ 模型
+S-size（L = 12，6+6）700M（L = 38，19+19）自訂
+
+ 迴圈數 N
+234
+
+ 預填迴圈數 k
+12
+
+ 提示長度 P
+1284,096
+
+ 總層數 L12
+
+ U-MoLT 編碼器層數 L_E6
+
+ 位置距離 Δ = t − j1
+
+ L = 12（U-MoLT：LE = 6、LD = 6），N = 2，預填迴圈數 k = 2，P = 4,096，Δ = 1架構／排程全提示預填區塊每步解碼區塊持久 KV路徑深度實測解碼時間比
+OLMo3 非迴圈1212×1.000121.000
+Loop Model 固定 2 迴圈2424×2.00024 †1.974
+MoLT-R 固定 2 迴圈2424×2.00024 †1.976
+MoLT-KV 固定 2 迴圈2424×2.000241.979
+MoLT-KV MoL4,096 × 12 循序12×1.000240.976
+MoLT-KV MoL-Hybrid-22412×1.000—0.986
+U-MoLT 固定 2 迴圈12 + 位置 P−1 的 618×1.500181.469
+U-MoLT MoL4,096 × 6 循序 + 位置 P−1 的 612×1.000180.980
+U-MoLT MoL-Hybrid-212 + 位置 P−1 的 612×1.000—0.987
+
+ 每步解碼區塊（虛線 = 非迴圈 L）
+
+ OLMo3 非迴圈12　KV ×1.000
+Loop Model 固定 2 迴圈24　KV ×2.000
+MoLT-R 固定 2 迴圈24　KV ×2.000
+MoLT-KV 固定 2 迴圈24　KV ×2.000
+MoLT-KV MoL12　KV ×1.000
+MoLT-KV MoL-Hybrid-212　KV ×1.000
+U-MoLT 固定 2 迴圈18　KV ×1.500
+U-MoLT MoL12　KV ×1.000
+U-MoLT MoL-Hybrid-212　KV ×1.000
+
+ 依 Table 9、Table 12、Eq. 11 即時計算。U-MoLT 已套用解碼器省略（Prop. 2）。路徑深度欄：Loop Model／MoLT-R 的 NL、MoLT-KV 在 N ≠ 2 的 NL、U-MoLT 在 N ≠ 2 的 NLE + LD 為本頁推導；MoL-Hybrid 列顯示「—」，因為論文只說續寫保留由凍結提示起算的跨 token 遞迴，未給公式。實測比只在 L = 12、LE = 6、N = 2 時顯示（Table 7 解碼時間 ÷ OLMo3 解碼時間）。本頁推導相對偏差 = |實測比 − 區塊比| ÷ 區塊比；11 列的最大值在 4,096 欄為 2.4%，128 欄為 6.5%（MoLT-KV 固定 2 迴圈）。
+
+ 在 S-size（L=12 $L=12$ 、等分 6+6）上，MoLT-KV 的每步解碼區塊從固定 2 迴圈的 24 降為 MoL 的 12，U-MoLT 從 18 降為 12：U-MoLT 的固定 2 迴圈本來就省略了第 1 迴圈的解碼器，所以降幅較小（Sec. 4.4）。U-MoLT 固定 2 迴圈的持久 KV 為 (2LE+LD)/L=1.5× $(2L_E+L_D)/L=1.5\times$ ​+LD​)/L=1.5×，MoL 則為 1× $1\times$ （Eq. 11）。實測時間（Table 7，4,096-token 提示＋64 個解碼步，H20 GPU、batch 1）：U-MoLT 以 MoL-Hybrid-2 的總時間為 996.6 ms，與 OLMo3 的 1,000.6 ms 相當；MoLT-KV 的 MoL-Hybrid-2 為 1,006.6 ms。
+
+ Table 7 摘錄：4,096-token 提示＋64 個解碼步（秒）
+ 方法排程預填解碼總時間
+
+ OLMo3固定 1 迴圈0.01810.98251.0006
+
+ Loop OLMo3固定 2 迴圈0.03471.93961.9743
+
+ MoLT-R固定 2 迴圈0.03561.94121.9768
+
+ MoLT-KV固定 2 迴圈0.03621.94391.9801
+
+ MoLT-KVMoL72.88100.959273.8402
+
+ MoLT-KVMoL-Hybrid-10.01930.97020.9895
+
+ MoLT-KVMoL-Hybrid-20.03780.96881.0066
+
+ U-MoLT固定 2 迴圈0.02451.44301.4675
+
+ U-MoLTMoL46.21510.963347.1784
+
+ U-MoLTMoL-Hybrid-10.01830.97120.9895
+
+ U-MoLTMoL-Hybrid-20.02650.97010.9966
+
+ 相對固定 2 迴圈，MoL-Hybrid 的總時間在 MoLT-KV 少 49.2–50.0%，在 U-MoLT 少 32.1–32.6%（Table 7）。品質方面，Table 6 以另一對 S-size 檢查點（截斷跨迴圈梯度訓練）在 8 個窗、共 7,168 個續寫目標上比較：各排程相對固定 2 迴圈的 ΔCE 介於 −0.0005 與 +0.0014，ΔPPL 介於 −0.012 與 +0.039；128-token 提示、895 個解碼步時，MoL-Hybrid 的總時間少 28.0–46.7%。
+
+ 延伸閱讀：Looped 模型的解碼成本與既有對策
+
+ 10 · 規模實驗
+
+ 規模實驗：品質、token 效率與計算量
+
+ 規模實驗以 400B token 從頭訓練 700M、1.5B 的 dense 模型（非 MoE 的一般模型；與 03 節的「dense 放置」是不同概念），以及 3B 的 MoE 模型。MoE（mixture of experts）讓每個 token 只啟用部分 FFN 專家，「660M active」是每個 token 啟用的參數量。基準是 OLMo3 的訓練流程（Sec. 4.3）。
+
+ Table 4、Table 5 摘錄：10 任務平均準確率（%，越高越好）與 10 領域平均 PPL（越低越好）
+ 規模方法平均準確率平均 PPL
+
+ 700M dense 模型OLMo356.615.64
+
+ 700M dense 模型MoLT-R59.214.84
+
+ 700M dense 模型U-MoLT59.114.86
+
+ 1.5B dense 模型OLMo3 → U-MoLT61.2 → 62.613.86 → 13.15
+
+ 3B MoE（660M active）OLMo3 → U-MoLT60.1 → 62.213.99 → 13.24
+
+ U-MoLT 相對 OLMo3 的平均準確率提升為 700M +2.5、1.5B +1.4、3B MoE +2.1 個百分點（700M 的 MoLT-R 為 +2.6），每個規模的 10 個 PPL 領域都改善。
+
+ token 效率指達到同一損失所需 token 數之比。App. A 在另一個資料切分上做成對的 700M／400B 訓練，以 11 個領域（另加 Dolma Wiki）的平均驗證 CE 評估：U-MoLT 在 232.8B token 達到 OLMo3 400B token 的平均驗證 CE（1.7×，少 41.8%；各領域 1.4–2.1×）；平滑後的最終迴圈訓練 CE 則是 1.5×（Fig. 6）。成本（Table 11，FLOPs 指浮點運算次數）：參數 700.53M → 711.02M（+1.50%），38 層 → 19+19 層、2 迴圈；理論訓練 FLOPs 2.446×106 $2.446\times10^6$ → 4.918×106 $4.918\times10^6$ PFLOPs，為 2.01×；牆鐘時間 110.1 → 219.2 小時（1.99×）；峰值記憶體 43.6 → 58.4 GiB（1.34×）。
+
+ 兩者要分開看。訓練 FLOPs 與 token 數成正比，若 U-MoLT 每個 token 的 FLOPs 是基準的 ρ $\rho$ 倍、在 M $M$ 個 token 達到基準最終 CE，則所需計算為基準總計算的 Mρ/400 $M\rho/400$ 倍。本頁推導依這個尚未完成學習率衰減的檢查點換算，U-MoLT 約需 232.8400×2.01≈1.17 $\frac{232.8}{400}\times2.01\approx1.17$ 232.8​×2.01≈1.17 倍的基準總 FLOPs；若改用訓練 CE 的 1.5×，約為 2.01/1.5≈1.34 $2.01/1.5\approx1.34$ 倍。訓練使用 cosine 學習率排程（學習率沿餘弦曲線遞減），232.8B 位於 400B 排程的中段；論文指出 U-MoLT 在 198.9B token 時用完基準的總 FLOPs，精確的等計算比較需要另一個在該預算完成衰減的實驗（App. A.1），所以論文不對計算效率下結論。
+
+ C4token 效率與計算效率
+
+ 每條是「U-MoLT 達到 OLMo3 最終 CE 所需的計算 ÷ 基準總計算」。菱形是 token 比 M/400；斜線條表示計算比小於 1。拖動 ρ 看每 token 計算量的影響。
+
+ 0.00.51.01.5
+
+ C41.208Books1.393Common Crawl1.219peS2o1.202Reddit1.206Stack1.256Wiki1.259ICE0.944 計算較少M2D2-S2ORC1.091Pile1.189WikiText-1031.013平均（11 領域）1.170訓練 CE（Fig. 6）1.340
+
+ 每 token FLOPs 比 ρ2.0106
+
+ 論文只有 ρ = 2.0106（Table 11：4.918 ÷ 2.446）這一個值；其他位置是假設情境。
+
+ Table 11 值
+
+ 平均（11 領域）
+M = 232.8B
+token 加速比 = 1.718
+計算比 = 1.170
+計算比為 1 的 ρ = 1.718
+等計算 token 點 = 198.9B
+
+ 本頁推導token 加速比 = 400 ÷ M；計算比 = M·ρ ÷ 400；計算比為 1 時的 ρ = 400 ÷ M；等計算 token 點 = 400 ÷ ρ（B）。M 取自 Table 10 的 Match tokens（11 個領域 + 平均）；訓練 CE 一條只有 1.5×（四捨五入值），計算比 = ρ ÷ 1.5。Match tokens 是 400B cosine 排程中段、尚未衰減的檢查點；論文指出精確的等計算比較需要另一個在 198.9B 完成衰減的實驗（App. A.1），這裡的計算比只是依本次訓練曲線的換算。
+
+ 綜合來說，700M 的「1.7×」是 token 效率：U-MoLT 在 232.8B token 達到 OLMo3 400B token 的平均驗證 CE；每個 token 的理論訓練 FLOPs 是 2.01×，所以計算量並沒有因此減少。3B MoE 上，平均準確率由 OLMo3 的 60.1 提高到 U-MoLT 的 62.2（+2.1），平均 PPL 由 13.99 降到 13.24（−0.75）。
+
+ 持續預訓練（從已訓練好的模型接著訓練）也有效（Sec. 4.5）。Qwen3.5-0.8B-Base 有 24 層，其中 18 層是 GDN（Gated DeltaNet，一種線性遞迴序列層）、6 層是全注意力；兩種 U-MoLT 改造都切成 12+12 層，編碼器的 3 個全注意力層當作 MoLA 回饋層。以同樣 100B token 繼續訓練後，11 個領域的 CE 全部低於維持原架構的基準：平均 CE 2.496 → 2.480（CT1）與 2.483（CT2）；CT1 達到基準終點只需 66.3–78.3B token（1.28–1.51×，平均 1.4×），參數只多 0.42%（752.39M → 755.54M）。
+
+ 延伸閱讀：Looped 語言模型的規模化：從推理能力到預訓練
+
+ 11 · 實作
+
+ 實作細節與常見錯誤
+
+ memory KV 的遮罩必須排除對角線 j=t $j=t$ ；含 j=t $j=t$ 會重新引入同位置依賴，MoL decoding 不再等價（Sec. 3.1、B.1）。
+
+ Dcur $D_{\mathrm{cur}}$ ​ 應含 own KV：它提供目前 token 的輸入，並讓 t=0 $t=0$ 時 KV 集合非空。
+
+ 深度 key 重用寫入者的 Norm 與 RoPE，讀者不再正規化（Sec. 3.2）。
+
+ memory KV 由正規化後的 zr−1 $z^{r-1}$ 以獨立參數投影；U-MoLT 解碼器的殘差起點是未正規化的 Xr,LE $X^{r,L_E}$ ​，KV 則來自正規化的 zr $z^r$ （Eq. 4、6）。
+
+ 讀前一迴圈同位置的 local KV（MoLT-R，或 loop KV 的跨迴圈消融）就失去 MoL decoding（Sec. 4.2）。
+
+ U-MoLT 訓練時每個受監督的迴圈都要跑解碼器與預測頭；只有推論才省略（Sec. 3.4、Prop. 2）。
+
+ sparse 放置時，非回饋層保留一份目前迴圈序列 KV cache 取代 memory KV cache；MoL-Hybrid 凍結並重用最後一個預填迴圈的提示序列 KV（Sec. 4.4、B.1）。
+
+ 純 MoL decoding 逐 token 處理提示，長提示時預填極慢（4,096 token：MoLT-KV 預填 72.8810 s、含 64 步解碼的總時間 73.8402 s）；實務上用 MoL-Hybrid（Table 7）。
+
+ token 效率不等於計算效率（10 節）。
+
+ Qwen 的 CT2 改造中，GDN 有長度 4 的因果卷積，9 層累積成 28-token 的尾窗，仍保留短程跨位置的解碼器依賴，不能做精確的單位置預填省略（Sec. 4.5）。
+
+ 訓練設定（Sec. 4.1、App. A.1）
+ 項目S-size 消融700M 規模實驗
+
+ 骨幹寬 768、12 層或 6+6 層寬 1,024、38 層或 19+19 層；16 個 query head、8 個 KV head
+
+ 元件GQA、QK norm、SwiGLUGQA、QK norm；sparse 放置（偶數編碼器層）＋full-history 深度 KV
+
+ 資料與長度FineWeb 3B token、GPT-2 tokenizer、1,024 contextOLMo-mix-0625 400B token、Dolma2 tokenizer、4,096 context
+
+ 最佳化Muon、BF16、seed 11、損失權重 1:1AdamW（β = 0.9／0.95、weight decay 0.1）、峰值學習率 3×10⁻⁴ → 3×10⁻⁵ cosine、95,368 步、每批 4.19M token
+
+ 元件名稱：GQA（grouped-query attention，多個 query head 共用一組 KV head）、SwiGLU（一種帶閘門的 FFN 活化）、Muon 與 AdamW（最佳化器）、BF16（16 位元浮點格式）。
+
+ 12 · 研究脈絡
+
+ 研究脈絡（由 notes/timeline.json 提供）
+
+ 這條脈絡依序是：跨層權重共享（Universal Transformers、ALBERT、DEQ）→ 迴圈語言模型的規模化（Ouro、Mixture-of-Recursions 等）→ 前綴回饋記憶（Transformer-XL、Feedback Transformer）→ 跨層 KV 共享（Cross-Layer Attention、YOCO、Universal YOCO）→ 深度注意力（MoDA）→ 迴圈模型的解碼成本（Parallel Loop Transformer）→ 本文。每張卡片連到對應的研究筆記。
+
+ 權重共享起點迴圈語言模型前綴回饋記憶跨層 KV 共享深度注意力解碼成本本文
+
+ 2018權重共享起點Universal Transformers
+Dehghani et al.
+跨深度重複套用同一轉換函式
+arXiv ↗筆記
+2019權重共享起點ALBERT
+Lan et al.
+跨層參數共享以縮減參數
+arXiv ↗筆記
+2019權重共享起點Deep Equilibrium Models
+Bai, Kolter, Koltun
+以求不動點取代逐層展開
+arXiv ↗筆記
+2019前綴回饋記憶Transformer-XL
+Dai et al.
+segment 間快取並重用隱藏狀態
+arXiv ↗筆記
+2020前綴回饋記憶Feedback Memory (Feedback Transformer)
+Fan et al.
+高層表示回饋給後續 token
+arXiv ↗筆記
+2024跨層 KV 共享You Only Cache Once (YOCO)
+Sun et al.
+self-decoder 建立共享 KV，cross-decoder 重用
+arXiv ↗筆記
+2024跨層 KV 共享Cross-Layer Attention
+Brandon et al.
+相鄰層共享 KV 以縮小 KV cache
+arXiv ↗筆記
+2025迴圈語言模型Reasoning with Latent Thoughts: Looped Transformers
+Saunshi et al.
+looped 模型與推理能力
+arXiv ↗筆記
+2025迴圈語言模型Scaling up Test-Time Compute with Latent Reasoning
+Geiping et al.
+recurrent depth 的 test-time compute
+arXiv ↗筆記
+2025迴圈語言模型Mixture-of-Recursions
+Bae et al.
+token 層級自適應遞迴深度
+arXiv ↗筆記
+2025迴圈語言模型Scaling Latent Reasoning via Looped Language Models (Ouro)
+Zhu et al.
+looped 語言模型預訓練
+arXiv ↗筆記
+2025解碼成本Parallel Loop Transformer
+Wu et al.
+跨 token 位置重疊 loop 以降低延遲
+arXiv ↗筆記
+2026跨層 KV 共享Universal YOCO
+Sun et al.
+對 YOCO 的 self-decoder 做 looping
+arXiv ↗筆記
+2026深度注意力Mixture-of-Depths Attention
+Zhu et al.
+同時讀取序列 KV 與同 token 深度 KV
+arXiv ↗筆記
+2026本文Mixture-of-Loops Transformer
+Zhu et al.
+以 KV 作為跨 loop 記憶；本論文
+arXiv ↗筆記
+
+ 13 · 選擇與限制
+
+ 如何選擇變體、限制與延伸閱讀
+
+ Table 9 摘要：L 層堆疊、N 個迴圈，與非迴圈 L 層比較
+ 變體重點推論適用
+
+ MoLT-R表達力；不增加參數固定 N 迴圈：預填 NL、解碼 NL、N 倍持久 KV重視表達力、能負擔 N 迴圈解碼
+
+ MoLT-KVplain 堆疊的效率MoL-Hybrid-k：預填 kL、解碼 L、1 倍持久 KV生成為主的工作負載；不想加入額外結構的骨幹
+
+ U-MoLT效率與品質平衡MoL-Hybrid-k：預填 kLE、解碼 L、1 倍持久 KV一般純注意力語言模型（作者的預設選擇）
+
+ 作者的初步觀察是 MoLT-R 相對 loop residual 的增益隨有效深度增加而變大。等分的 U-MoLT 在 MoL-Hybrid-2 下，全提示預填區塊深度、二次預填注意力、解碼遍歷與持久 KV 四項都與非迴圈 L $L$ 層相同（Sec. 5）。
+
+ 限制：規模只到 700M／1.5B dense 模型與 3B MoE；更大規模下參數與迴圈計算如何分配仍未知。作者也提出一個三段式延伸——非迴圈編碼器、迴圈的中段、只做 cross-attention 的解碼器，作者稱之為「giraffe」網路——初步實驗中迴圈中段的結果最好，系統性研究留待未來。
+
+ 研究筆記（依閱讀順序）
+
+ MoLT 的研究脈絡總覽總覽
+
+ 跨層權重共享的起點：Universal Transformer、ALBERT、DEQ權重共享
+
+ Looped 語言模型的規模化：從推理能力到預訓練迴圈語言模型
+
+ 前綴回饋與記憶：Transformer-XL 與 Feedback Transformer前綴回饋記憶
+
+ 跨層 KV 共享與 YOCO跨層 KV 共享
+
+ 沿深度方向的注意力：MoDA 與 Attention Residuals深度注意力
+
+ Looped 模型的解碼成本與既有對策解碼成本
+
+ MoLT 的核心設計：MoLA、loop KV 與 MoL 解碼本論文的方法
+
+ 層間權重共享 × 層級 LoRA 鬆綁總覽站內既有筆記
+
+ Looped transformers 的理論與推理優勢站內既有筆記
+
+ Recurrent memory 與 segment transformers站內既有筆記
+
+ 詞彙表
+
+ xt、T、t、jtoken、序列長度、目前位置、被讀取的位置（01 節）
+ L、ℓ、區塊層數、層索引；一個區塊 = 注意力子層 + FFN（01 節）
+ 殘差流每層把子層輸出加回自己的輸入所形成的向量（01 節）
+ q、k、v、h查詢、鍵、值；每個 head 的維度（01 節）
+ 預填、解碼步、KV cache平行處理提示；每步處理一個新 token；每層保存的前綴 K、V（01 節）
+ Norm、RoPERMSNorm；依位置旋轉 q、k（01 節）
+ 迴圈、N、r、遍歷再執行一次同一組層；迴圈數；迴圈索引；執行一次整個共享堆疊（02 節）
+ e(xt)、Xr,ℓt、zrtoken 嵌入、殘差流、迴圈的正規化輸出（02 節）
+ loop residual、Loop Model上一迴圈輸出當下一迴圈輸入；OLMo3 的 2 迴圈 loop residual 版本（02 節）
+ 同位置跨迴圈依賴位置 t 依賴自己上一迴圈的狀態（02 節）
+ local KV、own KV由層輸入投影的 KV；層自己在位置 t 的 local KV（03 節）
+ 序列來源 S、深度來源 D其他位置的 KV；同一位置其他層的 local KV（03 節）
+ memory KV、嚴格前綴、loop KV由前一迴圈輸出投影的 KV；只讀 j < t；以 memory KV 傳遞的回饋形式（03 節）
+ MoL decoding每個新 token 只做一次遍歷的解碼（03、06、09 節）
+ dense／sparse 放置每層用 MoLA／隔層用 MoLA（03 節）
+ CE、PPL驗證交叉熵；exp(CE)（03、05 節）
+ Ft、z*loop KV 的回饋映射；穩定解（06 節）
+ Δ、因果路徑深度t − j；從 xj 到位置 t 輸出經過的區塊數（06 節）
+ teacher forcing、exposure bias以真實前綴訓練；訓練與生成的輸入來源落差（07 節）
+ LE、LD、cross-attention編碼器、解碼器層數；查詢來自解碼器、KV 來自編碼器輸出（08 節）
+ self／shared／re-proj.decoder KV 的三種來源（08 節）
+ P、m、k提示長度、續寫索引、預填迴圈數（09 節）
+ 持久 KV跨解碼步保留的 KV cache（09 節）
+ MoE、FLOPs、token 效率混合專家；浮點運算次數；達到同一損失所需 token 數之比（10 節）
+
+ Lianghui Zhu, Shijie Wang, Xinggang Wang, Jinze Bai, Bo Wang, Xiang Bai. Mixture-of-Loops Transformer. 2026. arXiv:2611.34923.
+
+ 本頁的方程式與數字取自論文 v1；標示「本頁推導」的內容為本頁自行推導，「推定」為由論文數字反推的值，兩者都不是論文結論。互動元件的數值在瀏覽器中即時計算。
+
+ ← Paper Master
+ 教學與筆記
