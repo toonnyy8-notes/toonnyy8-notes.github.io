@@ -66,6 +66,7 @@
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
    - [LLaDA2.0: Scaling Up Diffusion Language Models to 100B](https://arxiv.org/abs/2512.15745)
    - [One Token Is Enough: Improving Diffusion Language Models with a Sink Token](https://arxiv.org/abs/2601.19657)（dLLM 的 moving sink 現象；加一個只看自己、全域可見的額外 sink token 穩定注意力）
+   - [RES: Accelerating Diffusion Language Models with Rolling Entropy Sampling](https://arxiv.org/abs/2611.29066)（DiffusionGemma 免訓練 rolling sampler：最長連續已接受前綴 ≥ ℓmin 才 commit 進 KV cache，其餘已接受位置仍可修正；7 個 benchmark TPF 19.3→25.5、macro 80.7%→78.8%，IFEval −10.7）
 
 5. 可解釋性與學習理論
    - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
