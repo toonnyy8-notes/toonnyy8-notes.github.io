@@ -62,6 +62,7 @@
    - [Guidance as Variance Matching](https://arxiv.org/abs/2611.34801)（Sitzmann、Jaakkola 等；guidance 讓 posterior mean 預測變差卻補回變異數，用變異數匹配的 closed-form 規則挑 scale，還原 11 個模型手調的值）
    - [Generation as Reverse Encoding（RevFlow）](https://arxiv.org/abs/2611.34782)（以凍結 encoder 的中間表徵為逐級生成目標：先生成深層語意、再生成淺層表徵、最後解碼成像素；ImageNet 256 訓練 5 epoch 達 FID 1.74（1.55B）；[code](https://github.com/ChengShiest/RevFlow)）
    - [Simple Endpoint Reward Finetuning（SERF）](https://arxiv.org/abs/2611.36026)（Oxford／AITHYRA／Imperial／Mila；[code](https://github.com/francescoshox/simple-endpoint-reward-finetuning)；flow 模型可微 reward 微調：生成終點算 ∇R，獨立重新加噪後把速度 regress 到 v_ref＋∇R，免 BPTT；SD3.5-M 約 3 GPU 小時，FID／CLIPScore 優於 RSM、VGG-Flow、Adjoint Matching）
+   - [Semantic Detour Flow](https://quandao10.github.io/blog/2026/semantic-detour-flow/)（Rutgers／UC Irvine／JHU 部落格；論文與 [code](https://github.com/quandao10/detour-flow) 即將公開；pixel-space flow 的路徑在高噪聲端經過以 pixel shuffle 對齊的凍結 DINOv2 特徵，再交還給 pixel，單一 velocity loss、取樣不需 decoder；ImageNet 256／512 FID-50k 皆 1.35（320／280 epoch），3.3B T2I GenEval 0.90）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
