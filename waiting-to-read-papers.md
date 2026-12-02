@@ -88,6 +88,7 @@
    - [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)（Hazy Research blog；用旋轉加縮放的 closed-form 映射在 LLM 間互換事實 key 的 hidden state，保留 self-swap 中位數 73%，作為 PRH 的功能性證據）
    - [Beautiful on the Inside（ANNA）](https://the-puzzler.github.io/blog/beautiful-on-the-inside/)（部落格；把每層 activation 拉向 k 個最近鄰，不需 UFO 輔助網路即得到對稱、可重用的內部表徵，grokking 比只用 weight decay 快約 6 倍；[code](https://github.com/the-puzzler/ANNA)）
    - [The Multi-State Neuron: The Knowledge Time Neuron](https://www.alphaxiv.org/abs/2611.knowledge-time-stateful-neuron)（Darren Hall，alphaXiv 自行發表、未經審查；[code](https://github.com/iamvolshi/KT-neuron)；每個神經元帶 KID、hash-chain 來源紀錄、authority 與 scar，用於資料投毒的追溯／隔離／修復；僅 105K 參數玩具驗證，偵測未測、修復比重訓慢）
+   - [Plato's Imprint: Closed-Form Cross-Model Knowledge Transfer Across Language Models](https://divergentlabs.xyz/blog/platos-imprint)（Divergent Labs 技術報告；[PDF](https://divergentlabs.xyz/papers/platos-imprint.pdf)、[code](https://github.com/divergentlabsxyz/platos-imprint)；接續 Plato's Key：用「\n」承接位置 0 的 attention sink、多層 whitened Procrustes 對齊軌跡，再以 Woodbury null-space 更新寫入 W_down，拔掉 donor 後仍保留 26–39% 轉移事實）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
