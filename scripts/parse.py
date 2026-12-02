@@ -1,4 +1,4 @@
-import re,json,urllib.request,time,os
+import re,json,urllib.request,time,os,html
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SRC=[('ai-research-topic-papers.md','raymin-notes'),('diffusion-channels-papers.md','raymin-notes'),('waiting-to-read-papers.md','toonnyy8-notes'),('pdf-library-papers.md','toonnyy8-notes')]
 AX=re.compile(r'(?:arxiv\.org/(?:abs|pdf|html)/|alphaxiv\.org/(?:abs|overview)/|huggingface\.co/papers/)(\d{4}\.\d{4,5})')
@@ -23,10 +23,29 @@ for fn,br in SRC:
     papers[key]={'key':key,'title':title.strip(),'url':url,'arxiv':a.group(1) if a else None,'sources':[f'{fn} ({br})'],'cats':[cat],'note':note.strip('（）() ')}
     order.append(key)
 ids=[papers[k]['arxiv'] for k in order if papers[k]['arxiv']]
+# Reuse metadata from the previous run; only fetch ids we don't have yet.
 meta={}
-for i in range(0,len(ids),50):
-  q=','.join(ids[i:i+50])
-  t=urllib.request.urlopen(f'https://export.arxiv.org/api/query?id_list={q}&max_results=60',timeout=120).read().decode()
+if os.path.exists('papers_raw.json'):
+  for p in json.load(open('papers_raw.json')):
+    if p.get('arxiv') and p.get('abstract'): meta[p['arxiv']]={k:p[k] for k in ('authors','year','abstract')}
+need=[i for i in ids if i not in meta]
+def abs_page(aid):
+  # Fallback when export.arxiv.org refuses us: the abs page carries the same fields as citation_* meta tags.
+  h=urllib.request.urlopen(urllib.request.Request(f'https://arxiv.org/abs/{aid}',headers={'User-Agent':'Mozilla/5.0'}),timeout=60).read().decode()
+  tag=lambda k:[html.unescape(x) for x in re.findall(f'<meta name="citation_{k}" content="([^"]*)"',h)]
+  au=[' '.join(reversed(a.split(', ',1))) for a in tag('author')]
+  return {'authors':au,'year':(tag('date') or [''])[0][:4],'abstract':' '.join((tag('abstract') or [''])[0].split())}
+for i in range(0,len(need),50):
+  q=','.join(need[i:i+50])
+  try:
+    t=urllib.request.urlopen(f'https://export.arxiv.org/api/query?id_list={q}&max_results=60',timeout=120).read().decode()
+  except Exception as e:
+    print('arXiv API failed (',e,') -> abs pages')
+    for aid in need[i:i+50]:
+      try: meta[aid]=abs_page(aid)
+      except Exception as e2: print(' abs page failed',aid,e2)
+      time.sleep(3)
+    continue
   for e in t.split('<entry>')[1:]:
     aid=re.sub(r'v\d+$','',re.search(r'<id>(.*?)</id>',e).group(1).split('/abs/')[-1])
     g=lambda k:' '.join(re.search(f'<{k}>(.*?)</{k}>',e,re.S).group(1).split())
