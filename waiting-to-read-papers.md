@@ -92,6 +92,7 @@
    - [The Multi-State Neuron: The Knowledge Time Neuron](https://www.alphaxiv.org/abs/2611.knowledge-time-stateful-neuron)（Darren Hall，alphaXiv 自行發表、未經審查；[code](https://github.com/iamvolshi/KT-neuron)；每個神經元帶 KID、hash-chain 來源紀錄、authority 與 scar，用於資料投毒的追溯／隔離／修復；僅 105K 參數玩具驗證，偵測未測、修復比重訓慢）
    - [Plato's Imprint: Closed-Form Cross-Model Knowledge Transfer Across Language Models](https://divergentlabs.xyz/blog/platos-imprint)（Divergent Labs 技術報告；[PDF](https://divergentlabs.xyz/papers/platos-imprint.pdf)、[code](https://github.com/divergentlabsxyz/platos-imprint)；接續 Plato's Key：用「\n」承接位置 0 的 attention sink、多層 whitened Procrustes 對齊軌跡，再以 Woodbury null-space 更新寫入 W_down，拔掉 donor 後仍保留 26–39% 轉移事實）
    - [Latent Taxonomies: How Property Induction Develops in Language Model Pre-training](https://arxiv.org/abs/2610.15836)（EPFL／AXA；把假詞組成的深度 3 隱含分類注入 Pythia／OLMo 2 的接續預訓練，純 next-token 就學到沿類別的屬性歸納，且分類樹可從第 8 層表徵完整分群重建；資料量固定時模型越大歸納越弱，in-context 分類可覆蓋權重分類）
+   - [A theory of platonic representations in language models](https://arxiv.org/abs/2610.07168)（多語 Random Hierarchy Model + belief propagation 解釋 PRH：跨語言相似度在中間層最高；similarity 與 alignment 之分，後者需 code-switching；layerwise novelty）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
@@ -102,6 +103,7 @@
    - [bispectrum: Selective G-Bispectra Made Practical](https://arxiv.org/abs/2605.07270)（NeurIPS 2026；[專案頁](https://johmathe.github.io/bispectrum/)；選擇性 G-bispectrum 的對稱不變特徵 PyTorch 函式庫）
    - [Sparse-Change JEPA: Learning What an Action Does When Little of the Scene Moves](https://happyfox.dev/blog/sparse-change-jepa/)（部落格；JEPA world model 預測器以描述長度推得的 gate 只更新會變的 token、其餘照抄，32 步規劃成功率 47.5% → 94.5%）
    - [Geometric imprinting in pretraining](https://www.radicalnumerics.ai/blog/geometric-imprinting-pretraining)（Radical Numerics blog，無論文／code；用 teacher token 幾何做 spectral init，並每 K 步以 Procrustes／Koopman ΔH／Haar／top-32 logit 等座標不變 loss 對齊幾百萬 token 的固定 blueprint；18M–1.6B ladder 上 compute multiplier 隨規模成長，1.6B 超過 1.5×、code 約 2×，增益集中在 in-context recall）
+   - [Counterfactual World Models: JEPAs That Reason About "What If"](https://arxiv.org/abs/2611.24778)（Balestriero／LeCun；factual world model 無法識別個體反事實，residual reuse ẑ=z_obs+μ(a′)−μ(a) 誤差 O(h²) 且 minimax 最佳；counterfactual R² 38–46% → 86–96%）
 
 7. 資料篩選、合成資料與資料效率
    - [Achieving 10,000x training data reduction with high-fidelity labels](https://research.google/blog/achieving-10000x-training-data-reduction-with-high-fidelity-labels/)（Google Research）
