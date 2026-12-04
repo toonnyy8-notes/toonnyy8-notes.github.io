@@ -64,6 +64,7 @@
    - [Simple Endpoint Reward Finetuning（SERF）](https://arxiv.org/abs/2611.36026)（Oxford／AITHYRA／Imperial／Mila；[code](https://github.com/francescoshox/simple-endpoint-reward-finetuning)；flow 模型可微 reward 微調：生成終點算 ∇R，獨立重新加噪後把速度 regress 到 v_ref＋∇R，免 BPTT；SD3.5-M 約 3 GPU 小時，FID／CLIPScore 優於 RSM、VGG-Flow、Adjoint Matching）
    - [Semantic Detour Flow](https://quandao10.github.io/blog/2026/semantic-detour-flow/)（Rutgers／UC Irvine／JHU 部落格；論文與 [code](https://github.com/quandao10/detour-flow) 即將公開；pixel-space flow 的路徑在高噪聲端經過以 pixel shuffle 對齊的凍結 DINOv2 特徵，再交還給 pixel，單一 velocity loss、取樣不需 decoder；ImageNet 256／512 FID-50k 皆 1.35（320／280 epoch），3.3B T2I GenEval 0.90）
    - [Perception-Alignment Tradeoff in CFG Based Sampling](https://arxiv.org/abs/2611.39906)（Tel Aviv University；以 CFG 版 Rényi I-MMSE 將兩個 denoiser 的差異連到 tilt 的 log-normalizer，證明對齊增益與 perception cost 的前沿為凸且 guidance scale 是邊際價格，實際 CFG sampler 落在前沿之下；另提出 V(0)＋ΔV 的覆蓋（多樣性）指標）
+   - [AnyFlow 2.0: Large-Scale Video Diffusion Distillation with Distributional Trajectory Regression](https://arxiv.org/abs/2612.05524)（NVIDIA；[專案頁](https://nvlabs.github.io/AnyFlow/2.0/)；AnyFlow 續作：continuous curvature head 上對同一批 on-policy student 狀態同時做 velocity regression 與 distribution matching（DTR），加上 parameterized fake score；Wan2.1-14B 4 NFE 多樣性 V-JEPA 2 L2 25.41 vs AnyFlow 22.55）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
