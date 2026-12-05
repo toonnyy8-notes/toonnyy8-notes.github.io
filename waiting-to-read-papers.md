@@ -95,6 +95,7 @@
    - [Plato's Imprint: Closed-Form Cross-Model Knowledge Transfer Across Language Models](https://divergentlabs.xyz/blog/platos-imprint)（Divergent Labs 技術報告；[PDF](https://divergentlabs.xyz/papers/platos-imprint.pdf)、[code](https://github.com/divergentlabsxyz/platos-imprint)；接續 Plato's Key：用「\n」承接位置 0 的 attention sink、多層 whitened Procrustes 對齊軌跡，再以 Woodbury null-space 更新寫入 W_down，拔掉 donor 後仍保留 26–39% 轉移事實）
    - [Latent Taxonomies: How Property Induction Develops in Language Model Pre-training](https://arxiv.org/abs/2610.15836)（EPFL／AXA；把假詞組成的深度 3 隱含分類注入 Pythia／OLMo 2 的接續預訓練，純 next-token 就學到沿類別的屬性歸納，且分類樹可從第 8 層表徵完整分群重建；資料量固定時模型越大歸納越弱，in-context 分類可覆蓋權重分類）
    - [A theory of platonic representations in language models](https://arxiv.org/abs/2610.07168)（多語 Random Hierarchy Model + belief propagation 解釋 PRH：跨語言相似度在中間層最高；similarity 與 alignment 之分，後者需 code-switching；layerwise novelty）
+   - [Linear? Representation? Hypothesis?](https://arxiv.org/abs/2612.06321)（RIKEN／Tohoku／MBZUAI；把 LRH 拆成 7 類主張：decodability、efficiency、robustness、invariance、structural correspondence、necessity、sufficiency（causal／mechanistic）並訂檢驗標準；數字實驗：4 種 probe R²>.99 但跨 prompt 變體 MAE 約 4 倍、probe 編輯加法 0% 成功，joint 預測器 77%）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
