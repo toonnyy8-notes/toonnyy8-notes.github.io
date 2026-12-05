@@ -41,6 +41,7 @@
    - [Latent On-Policy Self-Distillation](https://arxiv.org/abs/2608.13040)
    - [Beyond Euclidean Clipping: Overcoming Exploration Collapse in LLM RL via Riemannian Isometric Policy Optimization](https://arxiv.org/abs/2607.10169)（RIPO，ICML 2026）
    - [Score Centering Stabilizes Off-policy Reinforcement Learning](https://arxiv.org/abs/2609.20807)
+   - [關於 Trainer-Generator Mismatch，你需要知道的一切：差異來源、監控、零差異測試與故障調試](https://normaluhr.github.io/zh/p/trainer-generator-consistency/)（Yihua Zhang 部落格「GRPO 的譜系」，2026-11；同權重下 trainer／generator log-prob 仍不同的來源：歸約順序、中間精度、MoE 路由、prefill vs decode、請求恢復前綴錯位；trainer／prefill／decode 三路拆解的零差異測試，溫度與 speculative decoding 的採樣正確性，以及非零更新＋權重同步的回歸驗收）
 
 3. Diffusion、Flow Matching 與生成模型
    - [Interpreting and Improving Diffusion Models from an Optimization Perspective](https://arxiv.org/abs/2306.04848)
