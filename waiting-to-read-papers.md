@@ -98,6 +98,7 @@
    - [A theory of platonic representations in language models](https://arxiv.org/abs/2610.07168)（多語 Random Hierarchy Model + belief propagation 解釋 PRH：跨語言相似度在中間層最高；similarity 與 alignment 之分，後者需 code-switching；layerwise novelty）
    - [Linear? Representation? Hypothesis?](https://arxiv.org/abs/2612.06321)（RIKEN／Tohoku／MBZUAI；把 LRH 拆成 7 類主張：decodability、efficiency、robustness、invariance、structural correspondence、necessity、sufficiency（causal／mechanistic）並訂檢驗標準；數字實驗：4 種 probe R²>.99 但跨 prompt 變體 MAE 約 4 倍、probe 編輯加法 0% 成功，joint 預測器 77%）
    - [Chain-of-Thought Is Not Explainability](https://arxiv.org/abs/2611.31271)（NeurIPS 2026 position paper，Barez…Bengio；以 causal relevance／dependence／completeness／soundness 定義 CoT faithfulness，整理 bias 合理化、silent error correction、latent shortcut 三類不忠實；GPT-4o 分級 1,000 篇 CoT 論文，21.7% 把 CoT 當 load-bearing 可解釋性，醫療 40%）
+   - [Measuring model capabilities for pacing the frontier](https://www.anthropic.com/research/measuring-capabilities-pacing-frontier)（Anthropic，Jared Kaplan，2026-12；回應 OpenAI 以 pretraining loss 作為放緩前沿的共同上限：公開 Anthropic loss 曲線，指出 loss 看不到 RL 帶來的能力（o1→o3 loss 幾乎不變、AECI 127→149）、容易被 Goodhart，且只限 loss 會把 lab 推向更多 RL；主張搭配 ECI 類整體能力、監測規避能力與 AI 加速 AI 研發程度等指標）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
