@@ -100,6 +100,12 @@
    - [Chain-of-Thought Is Not Explainability](https://arxiv.org/abs/2611.31271)（NeurIPS 2026 position paper，Barez…Bengio；以 causal relevance／dependence／completeness／soundness 定義 CoT faithfulness，整理 bias 合理化、silent error correction、latent shortcut 三類不忠實；GPT-4o 分級 1,000 篇 CoT 論文，21.7% 把 CoT 當 load-bearing 可解釋性，醫療 40%）
    - [Measuring model capabilities for pacing the frontier](https://www.anthropic.com/research/measuring-capabilities-pacing-frontier)（Anthropic，Jared Kaplan，2026-12；回應 OpenAI 以 pretraining loss 作為放緩前沿的共同上限：公開 Anthropic loss 曲線，指出 loss 看不到 RL 帶來的能力（o1→o3 loss 幾乎不變、AECI 127→149）、容易被 Goodhart，且只限 loss 會把 lab 推向更多 RL；主張搭配 ECI 類整體能力、監測規避能力與 AI 加速 AI 研發程度等指標）
    - [Asymptotic analyses of stochastic gradient descent](https://francisbach.com/asymptotic-analyses-of-sgd/)（Francis Bach 部落格，2026-12；定步長 SGD 在 γ→0、γK→常數下 = gradient flow + √γ 尺度 tangent 線性 SDE，極限共變異數由 Lyapunov 方程決定；以此分析 averaging（β/(k+β) 與 EMA 的變異數／收斂速度取捨）與 mini-batching（極限中看不出步長上限的縮小））
+   - [The Looped Lens Challenge](https://ndif.us/looped-lens-challenge/)（NDIF／Northeastern 主辦，與 Thinking Machines、Goodfire 合作；[code](https://github.com/ndif-team/looped-lens-challenge)；為 looped 架構的 Inkling 2 Mini 打造能讀出未寫出之中間計算的 lens，以 LLM judge 評分）
+   - [WorkspaceBench: Evaluating Interpretability Methods for the Global Workspace](https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/workspacebench-evaluating-interpretability-methods-for-the)（LessWrong，Camila Blank et al.／Neel Nanda；[code](https://github.com/camilablank/workspace-bench)；評測 activation-to-text 工具能否讀出 Qwen-3.6-27B 中間變數，3,356 題、27 類；NLA 嚴重 confabulation）
+   - [LLMs Process Lists With General Filter Heads](https://arxiv.org/abs/2510.26784)（ICLR 2026；Northeastern／Bau Lab；[code](https://github.com/arnab-api/filter)；少數 filter heads 在 query state 編碼可攜的篩選謂詞，可跨清單、格式、語言與任務重用）
+   - [Function Vectors in Large Language Models](https://arxiv.org/abs/2310.15213)（ICLR 2024；Northeastern／Bau Lab；[專案頁](https://functions.baulab.info)；少數 attention heads 搬運 ICL 任務的緊湊向量，加入新情境即可觸發任務並可做向量組合）
+   - [Goal Encoding in LLMs](https://arxiv.org/abs/2611.17297)（Northeastern 等／Bau Lab；[專案頁](https://goals.baulab.info)；在程式生成中定位編碼下一子目標的 goal heads，提出模型反覆重讀任務來維持目標的 NRGS）
+   - [How VLMs Plan What's Next](https://arxiv.org/abs/2611.21600)（Northeastern／Bau Lab；[code](https://github.com/rohitgandikota/vlm-planning)；拆解 Qwen3-VL 描述圖片時的規劃機制：binding、cursor 式進度、select、gaze 與 language heads）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
