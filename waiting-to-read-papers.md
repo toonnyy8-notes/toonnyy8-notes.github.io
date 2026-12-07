@@ -161,6 +161,7 @@
    - [Gated Delta Networks: Improving Mamba2 with Delta Rule（Gated DeltaNet）](https://arxiv.org/abs/2412.06464)（ICLR 2025；NVIDIA／MIT；[code](https://github.com/NVlabs/GatedDeltaNet)；在 delta rule 上加 Mamba2 式資料依賴衰減 α_t，gating 負責清記憶、delta rule 負責精準改寫，並有 SWA／Mamba2 混合版 H1／H2）
    - [Mixture-of-Loops Transformer（MoLT）](https://arxiv.org/abs/2611.34923)（HUST／ByteDance Seed；[code](https://github.com/hustvl/MoLT)；looped Transformer 圈間改傳 KV 記憶（MoLA），loop KV＋loop forcing 支援單次走訪的 MoL decoding；U-MoLT 在 400B tokens 對 OLMo3 達 1.7× token 效率，但訓練 FLOPs 約 2×）
    - [Active Vision Transformers（aViT）](https://arxiv.org/abs/2611.39952)（Imperial College London／Manchester；[專案頁](https://www.shinjeongkim.com/avit/)；[code](https://github.com/nmjfry/active-vision-transformers)；把預訓練 ViT 微調成 foveated glimpse encoder＋與 teacher 特徵同形的 canvas 記憶，每 glimpse 約 100 token，邊緣裝置上比 DINOv3-B 整張圖快 7–10×，VGGT-Ω encoder 在 iPhone 13 達 37 fps）
+   - [Architecture Decisions for Marin 535B-A23B](https://openathena.ai/blog/marin-535b-architecture/)（Open Athena blog，Larry Dial；768 GB200 訓練 18T tokens 的 535B-A23B MoE 架構決策全紀錄：normalized Latent MoE、SConv、XSA、Hyperball（MuonH／AdamH）、raw-logit quantile balancing、EP token dropping 去風險；scaling ladder 外推 300x 預測 2.039，實際 1.982）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
