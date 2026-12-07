@@ -106,6 +106,7 @@
    - [Function Vectors in Large Language Models](https://arxiv.org/abs/2310.15213)（ICLR 2024；Northeastern／Bau Lab；[專案頁](https://functions.baulab.info)；少數 attention heads 搬運 ICL 任務的緊湊向量，加入新情境即可觸發任務並可做向量組合）
    - [Goal Encoding in LLMs](https://arxiv.org/abs/2611.17297)（Northeastern 等／Bau Lab；[專案頁](https://goals.baulab.info)；在程式生成中定位編碼下一子目標的 goal heads，提出模型反覆重讀任務來維持目標的 NRGS）
    - [How VLMs Plan What's Next](https://arxiv.org/abs/2611.21600)（Northeastern／Bau Lab；[code](https://github.com/rohitgandikota/vlm-planning)；拆解 Qwen3-VL 描述圖片時的規劃機制：binding、cursor 式進度、select、gaze 與 language heads）
+   - [Patchscopes: A Unifying Framework for Inspecting Hidden Representations of Language Models](https://arxiv.org/abs/2401.06102)（ICML 2024；Google Research／Tel Aviv；[code](https://pair-code.github.io/interpretability/patchscopes)；把 hidden state patch 進專門設計的 target prompt，讓 LLM 用自然語言解釋自己的表示；統一 logit／tuned lens、causal tracing 等方法，並能做跨模型解讀與修正 multi-hop 錯誤）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
