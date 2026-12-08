@@ -68,6 +68,7 @@
    - [Perception-Alignment Tradeoff in CFG Based Sampling](https://arxiv.org/abs/2611.39906)（Tel Aviv University；以 CFG 版 Rényi I-MMSE 將兩個 denoiser 的差異連到 tilt 的 log-normalizer，證明對齊增益與 perception cost 的前沿為凸且 guidance scale 是邊際價格，實際 CFG sampler 落在前沿之下；另提出 V(0)＋ΔV 的覆蓋（多樣性）指標）
    - [AnyFlow 2.0: Large-Scale Video Diffusion Distillation with Distributional Trajectory Regression](https://arxiv.org/abs/2612.05524)（NVIDIA；[專案頁](https://nvlabs.github.io/AnyFlow/2.0/)；AnyFlow 續作：continuous curvature head 上對同一批 on-policy student 狀態同時做 velocity regression 與 distribution matching（DTR），加上 parameterized fake score；Wan2.1-14B 4 NFE 多樣性 V-JEPA 2 L2 25.41 vs AnyFlow 22.55）
    - [Dense Latent Reward Alignment for Text-to-Image Flow Matching Models（DeFlowCritic）](https://arxiv.org/abs/2611.28265)（NeurIPS 2026；Inria／ENS；[專案頁](https://zeeshank95.github.io/deflowcritic/)；[code](https://github.com/zeeshank95/DeFlowCritic)；建在 SD3.5-M MM-DiT 上的 latent critic 直接替 noisy latent 打分，當 Flow-GRPO 的逐步 dense reward 與推論 best-of-K 選擇；組合分數追平 Flow-GRPO、HPSv3 更高、訓練快約 10 倍）
+   - [The Fault in Our Metrics: Revisiting Generative Model Evaluation with Chamfer Distance](https://arxiv.org/abs/2611.40442)（NeurIPS 2026 E&D Track；Simon Fraser University；[專案頁](https://serchirag.github.io/chamfer/)；FID 類指標混淆 fidelity／coverage、k-NN 球指標因支撐估計過大而不可靠；改用跨集合最近鄰距離的 Chamfer-Fidelity／Coverage，揭示 FID 已飽和、few-step 模型仍落後 DiT）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
