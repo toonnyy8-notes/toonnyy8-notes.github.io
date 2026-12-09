@@ -43,6 +43,7 @@
    - [Score Centering Stabilizes Off-policy Reinforcement Learning](https://arxiv.org/abs/2609.20807)
    - [關於 Trainer-Generator Mismatch，你需要知道的一切：差異來源、監控、零差異測試與故障調試](https://normaluhr.github.io/zh/p/trainer-generator-consistency/)（Yihua Zhang 部落格「GRPO 的譜系」，2026-11；同權重下 trainer／generator log-prob 仍不同的來源：歸約順序、中間精度、MoE 路由、prefill vs decode、請求恢復前綴錯位；trainer／prefill／decode 三路拆解的零差異測試，溫度與 speculative decoding 的採樣正確性，以及非零更新＋權重同步的回歸驗收）
    - [PUZZLES: A Benchmark for Neural Algorithmic Reasoning](https://arxiv.org/abs/2407.00401)（ETH Zürich；Simon Tatham 40 種邏輯謎題的 Gymnasium RL 環境，可調盤面大小／難度測泛化；約 26 種屬約束滿足問題（CSP）——數獨、Nonogram、Light Up 等，所有演算法都解不了的謎題多為 CSP 類；DreamerV3 最佳，解出 62.7% 實例）
+   - [Finetuning with Sampling: SFT Learns Better Than You Think](https://arxiv.org/abs/2610.02140)（Harvard，NeurIPS 2026；Projection Sampling：以 MCMC（Metropolis-Hastings）從專家軌跡初始化、讓 base model 依專家解續寫，把 off-policy 資料推向 on-policy 再做 SFT；化學 34.3%→66.0%、MATH500 24.5%→58.2%，泛化勝 GRPO／OPSD 且遺忘最少）
 
 3. Diffusion、Flow Matching 與生成模型
    - [Interpreting and Improving Diffusion Models from an Optimization Perspective](https://arxiv.org/abs/2306.04848)
