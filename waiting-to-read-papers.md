@@ -111,6 +111,7 @@
    - [Goal Encoding in LLMs](https://arxiv.org/abs/2611.17297)（Northeastern 等／Bau Lab；[專案頁](https://goals.baulab.info)；在程式生成中定位編碼下一子目標的 goal heads，提出模型反覆重讀任務來維持目標的 NRGS）
    - [How VLMs Plan What's Next](https://arxiv.org/abs/2611.21600)（Northeastern／Bau Lab；[code](https://github.com/rohitgandikota/vlm-planning)；拆解 Qwen3-VL 描述圖片時的規劃機制：binding、cursor 式進度、select、gaze 與 language heads）
    - [Patchscopes: A Unifying Framework for Inspecting Hidden Representations of Language Models](https://arxiv.org/abs/2401.06102)（ICML 2024；Google Research／Tel Aviv；[code](https://pair-code.github.io/interpretability/patchscopes)；把 hidden state patch 進專門設計的 target prompt，讓 LLM 用自然語言解釋自己的表示；統一 logit／tuned lens、causal tracing 等方法，並能做跨模型解讀與修正 multi-hop 錯誤）
+   - [Introducing Theta: The first foundation model of neural networks](https://weightspacelabs.ai/theta/)（Weight Space Labs／St.Gallen 部落格，2026-12；3B transformer VAE，以 5 萬個 Hugging Face 模型權重（約 170B 權重 token）預訓練，權重逐神經元切成 256 維 token＋LAPE 層名位置編碼；可嵌入模型（94% 最近鄰同領域）、重建（ResNet-50 10 步 latent refinement 達 67.4%，原 76.3%）、latent 上訓練 CNN 少 2.8× 步數）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
