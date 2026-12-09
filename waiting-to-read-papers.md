@@ -27,6 +27,7 @@
    - [Learning Dynamics of Continual Learning: A Unified View of Data Attribution, Forgetting, and Plasticity Loss](https://arxiv.org/abs/2609.33620)（Oxford OATML／GDM；[專案頁](https://joshua-ren.github.io/learning-dynamics-cl/)；token 層級 learning dynamics 拆成 CH1／CH2 兩通道，統一解釋資料選擇、碰撞／侵蝕式遺忘與 readout 可塑性喪失；延續 Learning Dynamics of LLM Finetuning）
    - [For-Value: Efficient Forward-Only Data Valuation for finetuning LLMs and VLMs](https://arxiv.org/abs/2508.10180)（只用 forward 的資料估值，即上篇的 CH1）
    - [A Spectral Perspective on Catastrophic Forgetting](https://arxiv.org/abs/2611.38717)（以 Marchenko–Pastur bulk 界定權重的 spectral edge：任務主要透過 edge 學習與遺忘，新任務的 input／error 未訓練前就對準舊 edge；edge protection 讓 ResNet-18 遺忘 54% → 28%；[作者講解串](https://x.com/RLKallel/status/2128511526923288958)）
+   - [MeMo: Memory as a Model](https://arxiv.org/abs/2605.15156)（NUS／MIT CSAIL；把新語料經五步 reflection QA 合成後 SFT 進獨立小型 MEMORY 模型，黑箱 EXECUTIVE 模型以三階段子問題協定查詢；NarrativeQA 配 Gemini-3-Flash 53.6% vs HippoRAG2 23.2%，抗檢索雜訊、可換主模型；代價是每份語料需合成上百萬題 QA）
 
 2. 自蒸餾、強化學習與推理
    - [Less is More: Recursive Reasoning with Tiny Networks](https://arxiv.org/abs/2510.04871)
