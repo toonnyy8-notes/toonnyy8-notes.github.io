@@ -127,6 +127,7 @@
    - [Sparse-Change JEPA: Learning What an Action Does When Little of the Scene Moves](https://happyfox.dev/blog/sparse-change-jepa/)（部落格；JEPA world model 預測器以描述長度推得的 gate 只更新會變的 token、其餘照抄，32 步規劃成功率 47.5% → 94.5%）
    - [Geometric imprinting in pretraining](https://www.radicalnumerics.ai/blog/geometric-imprinting-pretraining)（Radical Numerics blog，無論文／code；用 teacher token 幾何做 spectral init，並每 K 步以 Procrustes／Koopman ΔH／Haar／top-32 logit 等座標不變 loss 對齊幾百萬 token 的固定 blueprint；18M–1.6B ladder 上 compute multiplier 隨規模成長，1.6B 超過 1.5×、code 約 2×，增益集中在 in-context recall）
    - [Counterfactual World Models: JEPAs That Reason About "What If"](https://arxiv.org/abs/2611.24778)（Balestriero／LeCun；factual world model 無法識別個體反事實，residual reuse ẑ=z_obs+μ(a′)−μ(a) 誤差 O(h²) 且 minimax 最佳；counterfactual R² 38–46% → 86–96%）
+   - [StepJEPA: Step-Level Joint-Embedding Prediction as a Paradigm for Adaptive Latent Reasoning in Language Models](https://arxiv.org/abs/2611.40377)（MBZUAI／NICT；以「一個邏輯步驟」為 latent 單位，同一個 causal transformer 兼任 step encoder／JEPA predictor（looped draft＋halting）／step decoder／readout，L_JEPA＋SIGReg 訓練；1B iGSM 8 步 OOD 80.5% vs CoT 55.5%，124M GSM8k 45.4% 且比 CoT 快 2.4–2.9×，但 1B GSM8k 仍落後 CoT 15.3 分）
 
 7. 資料篩選、合成資料與資料效率
    - [Achieving 10,000x training data reduction with high-fidelity labels](https://research.google/blog/achieving-10000x-training-data-reduction-with-high-fidelity-labels/)（Google Research）
