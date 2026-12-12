@@ -80,6 +80,7 @@
    - [LLaDA2.0: Scaling Up Diffusion Language Models to 100B](https://arxiv.org/abs/2512.15745)
    - [One Token Is Enough: Improving Diffusion Language Models with a Sink Token](https://arxiv.org/abs/2601.19657)（dLLM 的 moving sink 現象；加一個只看自己、全域可見的額外 sink token 穩定注意力）
    - [RES: Accelerating Diffusion Language Models with Rolling Entropy Sampling](https://arxiv.org/abs/2611.29066)（DiffusionGemma 免訓練 rolling sampler：最長連續已接受前綴 ≥ ℓmin 才 commit 進 KV cache，其餘已接受位置仍可修正；7 個 benchmark TPF 19.3→25.5、macro 80.7%→78.8%，IFEval −10.7）
+   - [Into the Continuum: Efficient Semi-Continuous Diffusion LLMs（SC-dLLM）](https://arxiv.org/abs/2612.16310)（NUS；[code](https://github.com/xyangzhou/SC-dLLM)；以約 1.1B tokens 把 Qwen2.5 AR 模型轉成 blockwise 半連續 dLLM：MASK→乾淨 embedding 的 Brownian bridge，端點重建＋區塊內部去噪聯合訓練，生成時未定位置保留連續態、高信心者提早 commit；7B 九項平均 63.89 vs Fast-dLLM v2 60.3，程式增益最大）
 
 5. 可解釋性與學習理論
    - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
