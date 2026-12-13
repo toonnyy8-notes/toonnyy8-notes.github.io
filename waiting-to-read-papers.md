@@ -82,6 +82,7 @@
    - [One Token Is Enough: Improving Diffusion Language Models with a Sink Token](https://arxiv.org/abs/2601.19657)（dLLM 的 moving sink 現象；加一個只看自己、全域可見的額外 sink token 穩定注意力）
    - [RES: Accelerating Diffusion Language Models with Rolling Entropy Sampling](https://arxiv.org/abs/2611.29066)（DiffusionGemma 免訓練 rolling sampler：最長連續已接受前綴 ≥ ℓmin 才 commit 進 KV cache，其餘已接受位置仍可修正；7 個 benchmark TPF 19.3→25.5、macro 80.7%→78.8%，IFEval −10.7）
    - [Into the Continuum: Efficient Semi-Continuous Diffusion LLMs（SC-dLLM）](https://arxiv.org/abs/2612.16310)（NUS；[code](https://github.com/xyangzhou/SC-dLLM)；以約 1.1B tokens 把 Qwen2.5 AR 模型轉成 blockwise 半連續 dLLM：MASK→乾淨 embedding 的 Brownian bridge，端點重建＋區塊內部去噪聯合訓練，生成時未定位置保留連續態、高信心者提早 commit；7B 九項平均 63.89 vs Fast-dLLM v2 60.3，程式增益最大）
+   - [Train for the Worst, Plan for the Best: Understanding Token Ordering in Masked Diffusions](https://arxiv.org/abs/2502.06768)（ICML 2025；Harvard／UT Austin；MDM 的 order-agnostic 訓練會碰到計算上難解的 infilling 子問題（L&O 分布理論＋文字 π-learner scaling），但推論時以 top probability margin 自適應選解碼位置即可避開；數獨 6.88%→89.49%，勝過有順序監督、大 7 倍的 ARM（87.18%），LLaDA 8B infill／Math 亦提升）
 
 5. 可解釋性與學習理論
    - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
