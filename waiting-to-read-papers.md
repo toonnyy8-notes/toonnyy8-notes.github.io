@@ -181,6 +181,7 @@
    - [Mixture-of-Loops Transformer（MoLT）](https://arxiv.org/abs/2611.34923)（HUST／ByteDance Seed；[code](https://github.com/hustvl/MoLT)；looped Transformer 圈間改傳 KV 記憶（MoLA），loop KV＋loop forcing 支援單次走訪的 MoL decoding；U-MoLT 在 400B tokens 對 OLMo3 達 1.7× token 效率，但訓練 FLOPs 約 2×）
    - [Active Vision Transformers（aViT）](https://arxiv.org/abs/2611.39952)（Imperial College London／Manchester；[專案頁](https://www.shinjeongkim.com/avit/)；[code](https://github.com/nmjfry/active-vision-transformers)；把預訓練 ViT 微調成 foveated glimpse encoder＋與 teacher 特徵同形的 canvas 記憶，每 glimpse 約 100 token，邊緣裝置上比 DINOv3-B 整張圖快 7–10×，VGGT-Ω encoder 在 iPhone 13 達 37 fps）
    - [Architecture Decisions for Marin 535B-A23B](https://openathena.ai/blog/marin-535b-architecture/)（Open Athena blog，Larry Dial；768 GB200 訓練 18T tokens 的 535B-A23B MoE 架構決策全紀錄：normalized Latent MoE、SConv、XSA、Hyperball（MuonH／AdamH）、raw-logit quantile balancing、EP token dropping 去風險；scaling ladder 外推 300x 預測 2.039，實際 1.982）
+   - [SoloSpec: Turning Any LLM into Its Own Diffusion Drafter](https://nvlabs.github.io/SoloSpec/downloads/SoloSpec.pdf)（NVIDIA；[專案頁](https://nvlabs.github.io/SoloSpec/)；[code](https://github.com/NVlabs/SoloSpec)；凍結 AR 模型只訓練 LoRA，開 LoRA 雙向一次起草整塊、關 LoRA causal 驗證，lossless self-speculation、無 drafter KV cache；verifier carry、expected-length loss、LiteTree、lossy drafting、one-pass；batch 1 下比 DFlash 快 1.15–1.37×）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
