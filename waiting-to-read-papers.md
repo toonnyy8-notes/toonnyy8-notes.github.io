@@ -212,6 +212,7 @@
     - [Self-Harness: Harnesses That Improve Themselves](https://arxiv.org/abs/2606.09498)
     - [Shepherd: Enabling Programmable Meta-Agents via Reversible Agentic Execution Traces](https://arxiv.org/abs/2605.10913)
     - [From Code Foundation Models to Agents and Applications: A Comprehensive Survey and Practical Guide to Code Intelligence](https://arxiv.org/abs/2511.18538)
+   - [CoEvo-RSI: A Recursive Self-Improvement Framework for Long-Horizon Model–Harness Co-Evolution](https://arxiv.org/abs/2612.06756)（Oxford／TUM／Stanford／MBZUAI／CMU；模型（GRPO）與 harness（coding-agent evolver）交替演化，以 null 校正的 Behavioral-Change＋自評歸因 Self-Judgment＋自適應 β 分配軌跡；40 輪在 TB2／SWE-bench Pro／GAIA／SearchQA 超過標準化改編的 HarnessX／HASE／HELIX 等）
 
 11. 教材
     - [Pen and Paper Exercises in Machine Learning](https://arxiv.org/abs/2206.13446)
