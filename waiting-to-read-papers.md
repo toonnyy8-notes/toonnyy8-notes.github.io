@@ -207,6 +207,7 @@
    - [Recirculation](https://arxiv.org/abs/2608.17981)（Google DeepMind，Mozer 等，2026-08；推論時把前一 token 深層 residual 以 L2 對齊後少量混入當前 token 淺層，做跨 token 的 RNN 式 state 追蹤；training-free 版 PPL 僅降 0.1–0.6%、IT／去 BOS 時 7–18%；只學逐 token α/β 向量的 adaptive 版 PPL −23%（勝過全模型 FT 21.6%），GSM8k pass@1 29.3→35.5；prefill 須逐 token 序列化）
    - [Decoding as Optimisation on the Probability Simplex: From Top-K to Top-P (Nucleus) to Best-of-K Samplers](https://arxiv.org/abs/2602.18292)（Huawei Noah's Ark；解碼＝單純形上 max ⟨q,s⟩−λΩ(q) s.t. C_t，由 KKT 推出 greedy／softmax／Top-K/P／Sparsemax；提出 KL＋K 樣本覆蓋效用的 Best-of-K，每 token 5 步 mirror ascent；Qwen2.5-Math-7B MATH500 τ=0.9 53.0→71.6，但低溫 Base 已 72.2）
    - [Composable Decoding on the Probability Simplex: Theory and Implementation（CompoSimplex）](https://arxiv.org/abs/2609.34992)（上篇續作；多正則項加權組合＋Transformers/vLLM 函式庫，四模型評 pass@k／SC@16／語意多樣性；KL＋Diversity 保住 KL 的 pass@1 64.4、pass@16 90.0，最大增益 pass@1 +10.6pp、pass@16 僅 +5.1pp，成本 1.13–2.88×）
+   - [New World Record on modded-nanogpt: GPT-2 in 2,265 Steps](https://www.fermionresearch.com/research/gpt-2-in-2265-steps/)（Fermion Research blog；[code](https://github.com/fermionresearch/eigen-swa)；[PR #434](https://github.com/KellerJordan/modded-nanogpt/pull/434) 尚未認可；ReLU² MLP 的 symmetry teleportation（連優化器狀態一起轉換）＋在優化器 eigenbasis 裡逐 mode 決定平均係數的 Eigen-SWA（低變異方向外插），Track 3 從 2,275 步降到 2,265 步）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
