@@ -92,6 +92,7 @@
    - [Into the Continuum: Efficient Semi-Continuous Diffusion LLMs（SC-dLLM）](https://arxiv.org/abs/2612.16310)（NUS；[code](https://github.com/xyangzhou/SC-dLLM)；以約 1.1B tokens 把 Qwen2.5 AR 模型轉成 blockwise 半連續 dLLM：MASK→乾淨 embedding 的 Brownian bridge，端點重建＋區塊內部去噪聯合訓練，生成時未定位置保留連續態、高信心者提早 commit；7B 九項平均 63.89 vs Fast-dLLM v2 60.3，程式增益最大）
    - [Train for the Worst, Plan for the Best: Understanding Token Ordering in Masked Diffusions](https://arxiv.org/abs/2502.06768)（ICML 2025 Outstanding Paper；Harvard／UT Austin；MDM 的 order-agnostic 訓練會碰到計算上難解的 infilling 子問題（L&O 分布理論＋文字 π-learner scaling），但推論時以 top probability margin 自適應選解碼位置即可避開；數獨 6.88%→89.49%，勝過有順序監督、大 7 倍的 ARM（87.18%），LLaDA 8B infill／Math 亦提升）
    - [Gumbel Straight Flow: Distilling Autoregressive Models into One-step Flow Maps（GSF）](https://arxiv.org/abs/2610.00497)（Google DeepMind；把 AR 的 Gumbel-max 取樣當確定性 noise→data 配對，證明 one-hot 空間直線插值不相交（單 token 即 semi-discrete OT），以 AR teacher 監督 flow map 的 diagonal loss；OWT 1 步 GM 0.94／Gen PPL 114.9（FMLM 168.3），4 步 99.7，但 teacher 為 46.5，4 步仍輸 D-MMD 66.1）
+   - [Beyond the Words: A Continuous View of Language Generation](https://continuous-lm.github.io/blog/)（UPenn／KAIST／UvA，Continuous LM survey 作者群的導讀 blog；影像 diffusion 直覺搬到語言的 8 個設計點：表示空間、CE 取代 SE、one-hot 資訊懸崖、逐 token 時間、self-conditioning＝不動點、flow map 少步化、梯度引導、gPPL 評測陷阱；附開放問題）
 
 5. 可解釋性與學習理論
    - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
