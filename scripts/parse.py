@@ -4,7 +4,7 @@ SRC=[('ai-research-topic-papers.md','raymin-notes'),('diffusion-channels-papers.
 AX=re.compile(r'(?:arxiv\.org/(?:abs|pdf|html)/|alphaxiv\.org/(?:abs|overview)/|huggingface\.co/papers/)(\d{4}\.\d{4,5})')
 papers={};order=[]
 # Same paper listed under a project/OpenReview URL and an arXiv URL: map the former onto the arXiv key.
-SAME={'https://dream-rsi.com':'2609.14858','https://openreview.net/forum?id=kqmucDKVcU':'2403.13117'}
+SAME={'https://dream-rsi.com':'2609.14858','https://aakaran.github.io/finetuning_with_sampling':'2610.02140','https://openreview.net/forum?id=kqmucDKVcU':'2403.13117'}
 for fn,br in SRC:
   cat=None;sub=None
   for line in open(fn).read().split('## 二')[0].splitlines():
