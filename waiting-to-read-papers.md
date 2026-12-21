@@ -157,6 +157,7 @@
    - [High-dimensional Analysis of Synthetic Data Selection](https://arxiv.org/abs/2510.08123)
    - [Why Less is More (Sometimes): A Theory of Data Curation](https://arxiv.org/abs/2511.03492)
    - [Less is Enough: Synthesizing Diverse Data in LLM Feature Space with Sparse Autoencoders](https://arxiv.org/abs/2602.10388)
+   - [Synthetic Pre-pretraining Survives Scale, But Not as a Grammatical Prior](https://arxiv.org/abs/2609.39827)（Sheffield／MBZUAI／HF／NII；[code](https://github.com/gucci-j/verify-ppt-at-scale)；合成資料 pre-pretraining 放大到 500M–7B、100B tokens、4 種配比：下游增益保留（3B Marin 省 ≥21B tokens），但 BLiMP 不穩定、verbatim retrieval 穩定 → 學到的是長距離檢索而非文法先驗；Set 任務 −7.2）
 
 8. VLM 與多模態
    - [Large (Vision) Language Models are Unsupervised In-Context Learners](https://arxiv.org/abs/2504.02349)
