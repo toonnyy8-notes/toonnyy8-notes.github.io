@@ -210,6 +210,7 @@
    - [Decoding as Optimisation on the Probability Simplex: From Top-K to Top-P (Nucleus) to Best-of-K Samplers](https://arxiv.org/abs/2602.18292)（Huawei Noah's Ark；解碼＝單純形上 max ⟨q,s⟩−λΩ(q) s.t. C_t，由 KKT 推出 greedy／softmax／Top-K/P／Sparsemax；提出 KL＋K 樣本覆蓋效用的 Best-of-K，每 token 5 步 mirror ascent；Qwen2.5-Math-7B MATH500 τ=0.9 53.0→71.6，但低溫 Base 已 72.2）
    - [Composable Decoding on the Probability Simplex: Theory and Implementation（CompoSimplex）](https://arxiv.org/abs/2609.34992)（上篇續作；多正則項加權組合＋Transformers/vLLM 函式庫，四模型評 pass@k／SC@16／語意多樣性；KL＋Diversity 保住 KL 的 pass@1 64.4、pass@16 90.0，最大增益 pass@1 +10.6pp、pass@16 僅 +5.1pp，成本 1.13–2.88×）
    - [New World Record on modded-nanogpt: GPT-2 in 2,265 Steps](https://www.fermionresearch.com/research/gpt-2-in-2265-steps/)（Fermion Research blog；[code](https://github.com/fermionresearch/eigen-swa)；[PR #434](https://github.com/KellerJordan/modded-nanogpt/pull/434) 尚未認可；ReLU² MLP 的 symmetry teleportation（連優化器狀態一起轉換）＋在優化器 eigenbasis 裡逐 mode 決定平均係數的 Eigen-SWA（低變異方向外插），Track 3 從 2,275 步降到 2,265 步）
+   - [Beam Search as Test-Time Self-Distillation via Counterfactual Contexts](https://arxiv.org/abs/2609.37041)（Huawei Noah's Ark；SDFT 的 PMI reward 改用固定的「excellent／wrong reasoning」反事實前綴，R = log π(a|q,c⁺) − log π(a|q,c⁻)，用 chunk 式 beam search 近似 Gibbs 重加權；MATH500／HumanEval／GPQA 上贏 beam search 和 power sampling，但每格取兩個 α 中較好的、單次 run、GPQA baseline 低於隨機）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
