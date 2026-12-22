@@ -28,6 +28,7 @@
    - [For-Value: Efficient Forward-Only Data Valuation for finetuning LLMs and VLMs](https://arxiv.org/abs/2508.10180)（只用 forward 的資料估值，即上篇的 CH1）
    - [A Spectral Perspective on Catastrophic Forgetting](https://arxiv.org/abs/2611.38717)（以 Marchenko–Pastur bulk 界定權重的 spectral edge：任務主要透過 edge 學習與遺忘，新任務的 input／error 未訓練前就對準舊 edge；edge protection 讓 ResNet-18 遺忘 54% → 28%；[作者講解串](https://x.com/RLKallel/status/2128511526923288958)）
    - [MeMo: Memory as a Model](https://arxiv.org/abs/2605.15156)（NUS／MIT CSAIL；把新語料經五步 reflection QA 合成後 SFT 進獨立小型 MEMORY 模型，黑箱 EXECUTIVE 模型以三階段子問題協定查詢；NarrativeQA 配 Gemini-3-Flash 53.6% vs HippoRAG2 23.2%，抗檢索雜訊、可換主模型；代價是每份語料需合成上百萬題 QA）
+   - [How Far Can Associative Learning Take a Pretrained Language Model?](https://arxiv.org/abs/2612.23547)（UC Berkeley；forward-only「Hebbian」寫入 MLP down-proj（key＝激活、value＝答案 input embedding，故事／規則用正則化閉式聯合解）；Qwen2.5-1.5B 32 條虛構事實 98.4%、新運算子 3.0% → 81.0%、210 篇 MCTest 從標題逐字背出；比少步數 AdamW 快 6.7–19× 且 VRAM 不隨層數成長；未比 MEMIT 類閉式編輯，每次寫完即還原、未測累積遺忘；延續 In-Place TTT）
 
 2. 自蒸餾、強化學習與推理
    - [Less is More: Recursive Reasoning with Tiny Networks](https://arxiv.org/abs/2510.04871)
