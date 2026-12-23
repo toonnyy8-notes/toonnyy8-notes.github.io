@@ -97,6 +97,7 @@
    - [Train for the Worst, Plan for the Best: Understanding Token Ordering in Masked Diffusions](https://arxiv.org/abs/2502.06768)（ICML 2025 Outstanding Paper；Harvard／UT Austin；MDM 的 order-agnostic 訓練會碰到計算上難解的 infilling 子問題（L&O 分布理論＋文字 π-learner scaling），但推論時以 top probability margin 自適應選解碼位置即可避開；數獨 6.88%→89.49%，勝過有順序監督、大 7 倍的 ARM（87.18%），LLaDA 8B infill／Math 亦提升）
    - [Gumbel Straight Flow: Distilling Autoregressive Models into One-step Flow Maps（GSF）](https://arxiv.org/abs/2610.00497)（Google DeepMind；把 AR 的 Gumbel-max 取樣當確定性 noise→data 配對，證明 one-hot 空間直線插值不相交（單 token 即 semi-discrete OT），以 AR teacher 監督 flow map 的 diagonal loss；OWT 1 步 GM 0.94／Gen PPL 114.9（FMLM 168.3），4 步 99.7，但 teacher 為 46.5，4 步仍輸 D-MMD 66.1）
    - [Beyond the Words: A Continuous View of Language Generation](https://continuous-lm.github.io/blog/)（UPenn／KAIST／UvA，Continuous LM survey 作者群的導讀 blog；影像 diffusion 直覺搬到語言的 8 個設計點：表示空間、CE 取代 SE、one-hot 資訊懸崖、逐 token 時間、self-conditioning＝不動點、flow map 少步化、梯度引導、gPPL 評測陷阱；附開放問題）
+   - [Laminar Latent Diffusion（LLD）](https://arxiv.org/abs/2612.34917)（Ivan Oseledets；encoder／decoder／denoiser 以「重建 CE＋v-pred diffusion＋s_min prior」單一 ELBO 聯合訓練，I-MMSE＋Girsanov 讓 MI 項相消、免 β，避免 collapse 與「cryptographic Gaussianity」；OWT 4 token→32 維、DMD-4 32 NFE GenPPL 32.6（τ=0.85），235k tok/s；AE 可零樣本轉移到 FineWeb；LM1B 83.1 勝 MDLM 但 entropy 低於資料；未引 VDM／LSGM）
 
 5. 可解釋性與學習理論
    - [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)
