@@ -88,6 +88,7 @@
    - [Gauge Freedom as a Numerical Design Variable in Generative Dynamics](https://arxiv.org/abs/2612.26990)（The Alan Turing Institute；NeurIPS 2026 DynaFront workshop；[code](https://github.com/crimbs/gauge-design)；保持 marginal 的 velocity 擾動（gauge）可改變少步數值誤差：RK 加旋轉提升一階、2D Gaussian FM 8 步 Euler W₂² 0.38→7.9e-6，但 regression loss 反而上升；僅 toy 計算）
    - [SliderEdit++: Improved Slider Trajectories in Instruction-Based Image Editing](https://arxiv.org/abs/2610.14253)（Adobe／UMD；[專案頁](https://armanzarei.github.io/SliderEditPlusPlus/)；在 SliderEdit 的 LoRA 滑桿上加 velocity／DINOv2 中點一致性與譜範數正則，約束中間 α 的軌跡；多滑桿加正交正則；提出 SlideBench（285 樣本、VLM 單調性＋連續性）；Overall 比最強 baseline +18.5%，但其中一部分來自換 Klein-4B）
    - [Spatially-Grounded Flow Matching: Structured Source Distributions for Image Generation（StructFlow）](https://arxiv.org/abs/2608.15452)（UMD／Netflix；[code](https://github.com/ArmanZarei/StructFlow)；flow matching 起點雜訊改成 SLIC 超像素內共用 anchor 的階層 Gaussian，加 cosine anchoring、coherence annealing（可後訓練現成 FM／SANA）、mixed coherence；生成品質與 FM 持平，換到區塊級局部重抽、保構圖生成；局部編輯沒有和其他方法做量化比較）
+   - [FlowBender: Feedback-Aware Training for Self-Correcting Conditional Flows](https://arxiv.org/abs/2606.20404)（Technion／NVIDIA；兩次 pass：look-ahead 估 x̂₁，用 forward operator 算對齊誤差（梯度或 zero-order 殘差），回饋進第二次 pass 修正 velocity；SD3.5 ControlNet 的 SR／depth／edge／JPEG 與 TRELLIS-2 貼圖上 fidelity 和 FID 同時優於 Standard FT／ControlNet++／FlowChef；主表 NFE 為 2N，fidelity 用同一個 H 評估）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
