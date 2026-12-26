@@ -92,6 +92,7 @@
    - [FlowBender: Feedback-Aware Training for Self-Correcting Conditional Flows](https://arxiv.org/abs/2606.20404)（Technion／NVIDIA；兩次 pass：look-ahead 估 x̂₁，用 forward operator 算對齊誤差（梯度或 zero-order 殘差），回饋進第二次 pass 修正 velocity；SD3.5 ControlNet 的 SR／depth／edge／JPEG 與 TRELLIS-2 貼圖上 fidelity 和 FID 同時優於 Standard FT／ControlNet++／FlowChef；主表 NFE 為 2N，fidelity 用同一個 H 評估）
    - [One-Step Generation via Riemannian Wasserstein Gradient Flows（R-WGF）](https://arxiv.org/abs/2610.04454)（ICLR 2027；MBZUAI／KAIST／Applied AI Institute；[code](https://github.com/David-cripto/R-WGF)；把 Drifting 式一步生成推廣到黎曼流形（Fisher–Rao 乘積單純形、球面、SO(3)／SE(3)），比較 Sinkhorn／MMD／KL，各任務各有勝負；LM1B 1 NFE GenPPL 112.97（FMLM 119.34，但由 FLM checkpoint 微調）、離散 CIFAR-10 FID 46.9）
    - [SUPRA-Tex: 3D Generation with Super-Aligned Texture](https://arxiv.org/abs/2610.22352)（ICLR 2027；Huawei；[project](https://supra-3d.github.io/supratex/)｜[code](https://github.com/Supra-3D/supra-tex)；FireRed 影像編輯模型單步估參考視角 PBR，投影到可見表面後用 TRELLIS.2 material VAE 編成唯讀觀測 latent，交錯式 flow transformer 補全未觀測面；給定幾何 shaded PSNR 30.89（Pixal3D⋆ 29.19）；商業比較 SUPRA-Tex 多用一張合成背面，對 Hi3D 3.0 約平手；單一 seed）
+   - [A Favorable Regime Between ODE and SDE for Few-Step Diffusion Sampling（FDS）](https://arxiv.org/abs/2612.41046)（NeurIPS 2026；SJTU；用 fast–slow 平均理論把 driver 拆成擴散強度 Q 與有限步餘項 C_χ，免訓練地在 ODE 中段加有界的 shuffled-Lorenz 擾動（3 維 tile 到整張圖）；DiT NFE 8 FID 4.79→3.95、EDM2 NFE 10 3.14→2.66，低 NFE 輸 TADA、UniPC 無效；tile 本身就貢獻大半效果）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
