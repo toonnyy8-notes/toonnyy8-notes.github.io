@@ -241,6 +241,7 @@
     - [From Code Foundation Models to Agents and Applications: A Comprehensive Survey and Practical Guide to Code Intelligence](https://arxiv.org/abs/2511.18538)
     - [CoEvo-RSI: A Recursive Self-Improvement Framework for Long-Horizon Model–Harness Co-Evolution](https://arxiv.org/abs/2612.06756)（Oxford／TUM／Stanford／MBZUAI／CMU；模型（GRPO）與 harness（coding-agent evolver）交替演化，以 null 校正的 Behavioral-Change＋自評歸因 Self-Judgment＋自適應 β 分配軌跡；40 輪在 TB2／SWE-bench Pro／GAIA／SearchQA 超過標準化改編的 HarnessX／HASE／HELIX 等）
     - [VERSE: Verified Self-Evolving Optimizer for Agent Harnesses](https://arxiv.org/abs/2610.02616)（MIT／Amazon；harness optimizer 也演化自己的 prompt／skill／tool／hook／notes，但先提供執行驗證工具（verification／replay／perturbation）、trace minimization 和 training audit；沒有驗證時自我演化反而變差；SWE-rebench 上四個重新實作的 host 都被改善，最佳 42.3%（ID）／37.7%（OOD）；主表每格只跑一次演化）
+    - [GEPA-Curator: Curated Learning for Self Improving Agents](https://arxiv.org/abs/2610.37651)（UC Berkeley／ICSI／LBNL／Furiosa AI／KAIST；在 GEPA 外包一個 Curator agent，依每題歷史跳過雜訊題（穩定成功、外部因素失敗、judge 不一致），並挑可信的過去成功軌跡給 Reflector 對照；WebArena Overall 78.7→82.1（Gemini）／79.5→84.5（Opus），AppWorld Test-C 27.8→46.2；std 為重複評估、優化各只跑一次）
 
 11. 教材
     - [Pen and Paper Exercises in Machine Learning](https://arxiv.org/abs/2206.13446)
