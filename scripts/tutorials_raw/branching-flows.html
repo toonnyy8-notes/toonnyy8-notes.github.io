@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branching Flows：讓元素分裂與刪除的 flow matching</title>
+<meta name="description" content="圖解 Branching Flows（arXiv 2511.09465）：元素沿二元樹森林分裂與刪除，因此生成時元素個數可以改變；模型只學每個元素的剩餘分裂數與刪除機率。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Noto+Serif+TC:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<style>
+/* Layout: editorial reading column (≤700px) beside a sticky contents rail; each
+   interactive figure sits on a wider "plate". One accent colour; four figure-only
+   series colours, one per tree of the forest (each also has its own line style). */
+:root{
+  --bg:#F4F4F2;--surface:#FFFFFF;--surface-2:#ECECE8;--ink:#1D1C19;--ink-2:#57534B;--ink-3:#67635A;
+  --line:#D9D8D2;--accent:#B4532A;--accent-soft:#F3E2D8;--c-par:#3F6E8C;--c-perp:#6B7A3A;--c-t1:#3F6E8C;--c-t2:#5E6B2E;--c-t3:#7A4E8C;--c-t4:#8C5F2E;
+  --shadow:0 4px 16px rgba(0,0,0,.15);
+  --f-display:"Newsreader","Noto Serif TC","Songti TC","PMingLiU",Georgia,serif;
+  --f-cjk:"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif;
+  --f-body:"IBM Plex Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.2,0,0,1);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#161513;--surface:#1F1E1B;--surface-2:#2A2925;--ink:#EEEBE4;--ink-2:#B5B0A5;--ink-3:#9C978C;
+    --line:#36342F;--accent:#E58C66;--accent-soft:#3B2820;--c-par:#8DB4D3;--c-perp:#A9BC7C;--c-t1:#8DB4D3;--c-t2:#A9BC7C;--c-t3:#C3A3D6;--c-t4:#D2B48A;
+    --shadow:0 4px 16px rgba(0,0,0,.5);color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161513;--surface:#1F1E1B;--surface-2:#2A2925;--ink:#EEEBE4;--ink-2:#B5B0A5;--ink-3:#9C978C;
+  --line:#36342F;--accent:#E58C66;--accent-soft:#3B2820;--c-par:#8DB4D3;--c-perp:#A9BC7C;--c-t1:#8DB4D3;--c-t2:#A9BC7C;--c-t3:#C3A3D6;--c-t4:#D2B48A;
+  --shadow:0 4px 16px rgba(0,0,0,.5);color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.8 var(--f-body);padding-bottom:72px}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+
+/* app bar */
+.appbar{position:sticky;top:0;z-index:50;height:64px;background:color-mix(in oklab,var(--bg) 86%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:box-shadow 160ms var(--ease)}
+.appbar.raised{box-shadow:0 1px 0 var(--line)}
+.appbar-in{max-width:1240px;margin:0 auto;height:64px;padding:0 24px;display:flex;align-items:center;gap:16px}
+.appbar .no{font:500 13px/1 var(--f-mono);color:var(--ink-3);white-space:nowrap}
+.appbar .ttl{font:600 15px/1.3 var(--f-cjk);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon-btn{width:44px;height:44px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;transition:background 160ms var(--ease)}
+.icon-btn:hover{background:var(--surface-2)}
+.icon-btn svg{width:20px;height:20px}
+
+/* shell */
+.shell{max-width:1240px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:minmax(0,1fr);gap:48px}
+@media (min-width:1024px){.shell{grid-template-columns:200px minmax(0,1fr)}}
+.toc{display:none}
+@media (min-width:1024px){
+  .toc{display:block;position:sticky;top:88px;align-self:start;max-height:calc(100vh - 110px);overflow:auto;padding:8px 0}
+  .toc ol{list-style:none;margin:0;padding:0}
+  .toc a{display:grid;grid-template-columns:28px 1fr;gap:6px;padding:7px 10px;border-radius:10px;color:var(--ink-2);text-decoration:none;font-size:13px;line-height:1.45;transition:background 160ms var(--ease),color 160ms var(--ease)}
+  .toc a:hover{background:var(--surface-2);color:var(--ink)}
+  .toc a .n{font:500 12px/1.6 var(--f-mono);color:var(--ink-3)}
+  .toc a.on{background:var(--accent-soft);color:var(--ink)}
+  .toc a.on .n{color:var(--accent)}
+}
+.tocbar{position:sticky;top:64px;z-index:40;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.tocbar::-webkit-scrollbar{display:none}
+.tocbar a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font:500 13px/1 var(--f-body);color:var(--ink-2);text-decoration:none}
+.tocbar a.on{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+@media (min-width:1024px){.tocbar{display:none}}
+main{min-width:0}
+
+/* prose */
+.prose{max-width:700px}
+.prose p{margin:0 0 1.1em}
+.prose ul,.prose ol{margin:0 0 1.2em;padding-left:1.3em}
+.prose li{margin:.3em 0}
+h1,h2,h3{font-family:var(--f-display);font-weight:600;letter-spacing:-.005em;margin:0}
+h2{font-family:var(--f-cjk);font-size:32px;line-height:1.3;margin:0 0 20px;max-width:700px}
+h3{font-family:var(--f-cjk);font-size:20px;line-height:1.45;margin:40px 0 12px}
+section.ch{padding:96px 0 24px;border-top:1px solid var(--line);scroll-margin-top:72px}
+section.ch:first-of-type{border-top:0}
+.ch-num{font:500 13px/1 var(--f-mono);color:var(--accent);letter-spacing:.04em;margin-bottom:14px}
+.tag{display:inline-block;font:500 12px/1 var(--f-body);color:var(--ink-3);border:1px solid var(--line);border-radius:999px;padding:4px 8px;margin:0 4px;vertical-align:2px;white-space:nowrap}
+.note{font-size:15px;color:var(--ink-2)}
+.eq{display:flex;align-items:center;gap:12px;margin:8px 0 22px;max-width:700px}
+.eq-m{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden}
+.eq-n{font:500 12px/1 var(--f-mono);color:var(--ink-3);white-space:nowrap}
+.katex-display{margin:.4em 0;overflow-x:auto;overflow-y:hidden;padding:4px 0}
+.katex{font-size:1.06em}
+.read{font-size:15px;color:var(--ink-2);margin:20px 0 0}
+.read a{font-weight:500}
+.callout{max-width:760px;margin:24px 0 28px;padding:22px 24px;border:1px solid color-mix(in oklab,var(--accent) 55%,var(--line));border-radius:16px;background:var(--accent-soft)}
+.callout .ct{margin:0 0 14px;font:600 17px/1.45 var(--f-cjk)}
+.callout .cv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 14px}
+.callout .cv>div{background:var(--surface);border-radius:10px;padding:12px 14px}
+.callout .num{display:block;font:500 28px/1.1 var(--f-mono);color:var(--accent);margin-bottom:6px}
+.callout .cl{font-size:13px;line-height:1.5;color:var(--ink-2)}
+.callout>p:last-child{margin:0;font-size:15px;line-height:1.75}
+.pair{display:grid;grid-template-columns:1fr;gap:16px;max-width:700px;margin:8px 0 24px}
+@media (min-width:640px){.pair{grid-template-columns:1fr 1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.card h3{margin:0 0 6px;font:600 16px/1.4 var(--f-cjk)}
+.card p{margin:0;font-size:15px;color:var(--ink-2)}
+.card .k{font:500 12px/1 var(--f-mono);color:var(--ink-3);margin-bottom:10px;display:block}
+
+/* tables */
+.tscroll{overflow-x:auto;max-width:100%;margin:8px 0 24px;padding:4px;border:1px solid var(--line);border-radius:16px;background:var(--surface);
+  background-image:linear-gradient(to right,var(--surface),var(--surface)),linear-gradient(to left,var(--surface),var(--surface)),linear-gradient(to right,rgba(0,0,0,.08),transparent),linear-gradient(to left,rgba(0,0,0,.08),transparent);
+  background-position:left,right,left,right;background-repeat:no-repeat;background-size:24px 100%,24px 100%,12px 100%,12px 100%;background-attachment:local,local,scroll,scroll}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
+caption{caption-side:top;text-align:left;padding:14px 16px 4px;font:500 13px/1.4 var(--f-body);color:var(--ink-3)}
+th,td{padding:10px 16px;text-align:left;border-top:1px solid var(--line);vertical-align:top}
+thead th{border-top:0;font-weight:600;color:var(--ink-2);font-size:13px}
+td.num,th.num{font-family:var(--f-mono);font-size:14px;text-align:right;white-space:nowrap}
+tr.hl td{background:var(--accent-soft)}
+.prose .tscroll{max-width:700px}
+@media (max-width:639px){
+  table.stack thead{display:none}
+  table.stack tr{display:block;border-top:1px solid var(--line);padding:10px 16px}
+  table.stack td{display:grid;grid-template-columns:7.5em 1fr;gap:8px;border:0;padding:3px 0}
+  table.stack td::before{content:attr(data-h);color:var(--ink-3);font-size:13px}
+  table.stack td:first-child{font-weight:600;display:block}
+  table.stack td:first-child::before{content:none}
+}
+
+/* checks */
+details.check,details.more{max-width:700px;margin:28px 0 0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+details.check>summary,details.more>summary{cursor:pointer;list-style:none;padding:14px 20px;min-height:44px;font:500 15px/1.4 var(--f-body);display:flex;align-items:center;gap:10px}
+details.check>summary::-webkit-details-marker,details.more>summary::-webkit-details-marker{display:none}
+details.check>summary::before,details.more>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--ink-3);border-bottom:2px solid var(--ink-3);transform:rotate(-45deg);transition:transform 160ms var(--ease)}
+details.check[open]>summary::before,details.more[open]>summary::before{transform:rotate(45deg)}
+details.check .qa,details.more .qa{padding:0 20px 18px;font-size:15px}
+details.check .q{font-weight:600;margin:12px 0 4px}
+details.check .a{color:var(--ink-2);margin:0;padding-left:12px;border-left:2px solid var(--accent-soft)}
+
+/* hero */
+.hero{padding:72px 0 40px}
+.eyebrow{font:500 13px/1.6 var(--f-mono);color:var(--ink-3);letter-spacing:.04em;margin-bottom:24px}
+.eyebrow b{color:var(--accent);font-weight:500}
+.hero h1{font-family:var(--f-cjk);font-weight:700;font-size:clamp(32px,6.2vw,64px);line-height:1.18;letter-spacing:-.01em;max-width:15em}
+.hero h1 .lat{font-family:var(--f-display);font-weight:600}
+.dek{font-size:20px;line-height:1.65;color:var(--ink-2);max-width:640px;margin:24px 0 8px}
+.byline{font-size:15px;color:var(--ink-3);margin:0 0 40px}
+.facts{display:grid;grid-template-columns:1fr;gap:16px;margin:40px 0 28px}
+@media (min-width:768px){.facts{grid-template-columns:repeat(3,1fr)}}
+.fact{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 22px 24px}
+.fact .n{font:500 12px/1 var(--f-mono);color:var(--accent);display:block;margin-bottom:12px}
+.fact p{margin:0;font-size:15px;line-height:1.75}
+.links{display:flex;flex-wrap:wrap;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 15px/1 var(--f-body);text-decoration:none;cursor:pointer;transition:background 160ms var(--ease),border-color 160ms var(--ease)}
+.btn:hover{background:var(--surface-2)}
+.btn.fill{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .btn.fill{color:#1C0F0A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.fill{color:#1C0F0A}}
+.btn.fill:hover{background:color-mix(in oklab,var(--accent) 88%,#000)}
+
+/* plates */
+.plate{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;margin:32px 0 8px;max-width:960px;transition:border-color 240ms var(--ease),box-shadow 240ms var(--ease)}
+.plate:focus-within{border-color:color-mix(in oklab,var(--accent) 45%,var(--line));box-shadow:0 0 0 4px var(--accent-soft)}
+.plate-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:6px}
+.plate-h .id{font:500 12px/1 var(--f-mono);color:var(--accent);letter-spacing:.04em}
+.plate-h h3{margin:0;font:600 18px/1.4 var(--f-cjk)}
+.plate-lead{font-size:15px;color:var(--ink-2);margin:0 0 18px;max-width:720px}
+.pg{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+@media (min-width:768px){.pg.two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}.pg.side{grid-template-columns:minmax(0,1fr) 260px}}
+.fig{min-width:0;width:100%}
+.fig svg{display:block;max-width:100%;height:auto;overflow:visible}
+.plate-f{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;line-height:1.6;color:var(--ink-3)}
+.ctl{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ctl-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lbl{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:500 13px/1.4 var(--f-body);color:var(--ink-2)}
+.lbl output{font:500 14px/1 var(--f-mono);color:var(--ink)}
+.rng{display:flex;flex-direction:column;gap:2px;min-height:44px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:32px;background:transparent;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:var(--line)}
+input[type=range]::-moz-range-track{height:4px;border-radius:999px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);margin-top:-8px;border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent);transition:transform 160ms var(--ease)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--accent)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 5px var(--accent)}
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.seg button{min-height:38px;min-width:44px;padding:0 12px;border:0;border-radius:9px;background:transparent;color:var(--ink-2);font:500 13px/1.2 var(--f-body);cursor:pointer;transition:background 160ms var(--ease),color 160ms var(--ease)}
+.seg button:hover{background:var(--surface-2)}
+.seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--ink)}
+.chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:500 13px/1 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.chip:hover{background:var(--surface-2)}
+.chip[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.small-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:500 13px/1 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.small-btn:hover{background:var(--surface-2)}
+.small-btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .small-btn.pri{color:#1C0F0A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .small-btn.pri{color:#1C0F0A}}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;color:var(--ink-2);cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+.readout{font:400 13px/1.7 var(--f-mono);color:var(--ink-2);background:var(--surface-2);border-radius:10px;padding:10px 14px;margin:0}
+.readout b{color:var(--ink);font-weight:500}
+.readout .acc{color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink-2);margin:10px 0 0}
+.lg{display:inline-flex;align-items:center;gap:8px}
+.lg::before{content:"";width:22px;height:0;border-top:2px solid var(--ink)}
+.lg.par::before{border-top:2px solid var(--c-par)}
+.lg.perp::before{border-top:2px dashed var(--c-perp)}
+.lg.acc::before{border-top:3px solid var(--accent)}
+.lg.tot::before{border-top:3px solid var(--ink)}
+.lg.ref::before{border-top:2px dashed var(--ink-3)}
+.lg.npar::before{border-top:2px dashed var(--c-par);border-top-style:dashed}
+.lg.dot::before{border-top:2px dotted var(--c-perp)}
+.lg.pt::before{width:10px;height:10px;border:2px solid var(--ink);border-radius:50%}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.steps button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px 0 6px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:500 13px/1.2 var(--f-body);cursor:pointer;transition:background 160ms var(--ease)}
+.steps button .s{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--surface-2);font:500 12px/1 var(--f-mono)}
+.steps button[aria-pressed=true]{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.steps button[aria-pressed=true] .s{background:var(--accent);color:var(--surface)}
+.cap{font-size:14px;color:var(--ink-2);margin:12px 0 0;line-height:1.65}
+.hide{display:none!important}
+
+/* svg */
+svg text{font-family:var(--f-body)}
+svg .tk{font:400 12px var(--f-mono);fill:var(--ink-3)}
+svg .al{font:500 13px var(--f-body);fill:var(--ink-2)}
+svg .lab{font:500 13px var(--f-body);fill:var(--ink)}
+svg .labm{font:500 13px var(--f-mono);fill:var(--ink)}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .axl{stroke:var(--ink-3);stroke-width:1}
+svg .manifold{stroke:var(--ink);stroke-width:2.5}
+svg .faint{stroke:var(--line);stroke-width:1}
+svg .pt{fill:var(--ink-3);opacity:.45}
+svg .par{stroke:var(--c-par);stroke-width:2.5;fill:none}
+svg .par-f{fill:var(--c-par)}
+svg .perp{stroke:var(--c-perp);stroke-width:2.5;fill:none}
+svg .perp-f{fill:var(--c-perp)}
+svg .acc{stroke:var(--accent);stroke-width:3;fill:none}
+svg .acc-f{fill:var(--accent)}
+svg .ink{stroke:var(--ink);stroke-width:2;fill:none}
+svg .ink-f{fill:var(--ink)}
+svg .tot{stroke:var(--ink);stroke-width:3;fill:none}
+svg .ref{stroke:var(--ink-3);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+svg .dash{stroke-dasharray:6 5}
+svg .dot{stroke-dasharray:1.5 4;stroke-linecap:round}
+svg .proj{stroke:var(--ink-3);stroke-width:1.2;stroke-dasharray:3 3;fill:none}
+svg .fillp{fill:var(--c-perp);opacity:.16}
+svg .filla{fill:var(--accent);opacity:.18}
+svg .cur{stroke:var(--ink-3);stroke-width:1;stroke-dasharray:2 3}
+svg .hollow{fill:var(--surface);stroke:var(--ink);stroke-width:2}
+svg .kdot{fill:var(--accent)}
+
+/* algorithm grid */
+.algo{padding:4px;max-width:860px;border:1px solid var(--line);border-radius:16px;background:var(--surface);overflow:hidden;margin:16px 0 24px}
+.algo .row{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line)}
+.algo .row:first-child{border-top:0}
+.algo .row.hd{background:var(--surface-2);font:500 12px/1 var(--f-mono);color:var(--ink-3)}
+.algo .row.hd>div{padding:10px 16px}
+.algo .row>code{display:block;padding:10px 16px 2px;font:400 13px/1.6 var(--f-mono);color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.algo .ex{padding:0 16px 10px;font-size:14px;line-height:1.6;color:var(--ink-2)}
+.algo .row.hd .ex-h{display:none}
+@media (min-width:768px){
+  .algo .row{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
+  .algo .row>code{padding:10px 16px;border-right:1px solid var(--line)}
+  .algo .ex{padding:10px 16px}
+  .algo .row.hd .ex-h{display:block}
+}
+
+/* timeline */
+.tl-ctl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 16px}
+.tl-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tl-nav{display:flex;gap:8px}
+.rail{overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 16px;scrollbar-width:thin}
+.rail-track{display:flex;gap:14px;width:max-content}
+.ev{scroll-snap-align:start;width:260px;flex:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:8px;transition:opacity 240ms var(--ease)}
+.ev.me{border:2px solid var(--accent)}
+.ev.dim{opacity:.35}
+.ev .yr{font:500 13px/1 var(--f-mono);color:var(--ink-3)}
+.ev .grp{align-self:flex-start;font:500 12px/1 var(--f-body);padding:5px 8px;border-radius:6px;background:var(--surface-2);color:var(--ink-2)}
+.ev.me .grp{background:var(--accent);color:var(--surface)}
+.ev h3{margin:0;font:600 15px/1.45 var(--f-body)}
+.ev .who{font-size:13px;color:var(--ink-3)}
+.ev p{margin:0;font-size:14px;line-height:1.6;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ev .lk{margin-top:auto;display:flex;gap:14px;font-size:13px;font-weight:500}
+.ev .lk a{min-height:32px;display:inline-flex;align-items:center}
+
+/* reading list, footer */
+.rl{list-style:none;padding:0;margin:0;max-width:700px;counter-reset:rl}
+.rl li{display:grid;grid-template-columns:36px 1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line);counter-increment:rl}
+.rl li::before{content:counter(rl,decimal-leading-zero);font:500 13px/1.9 var(--f-mono);color:var(--ink-3)}
+.rl a{font-weight:500}
+.rl span{display:block;font-size:14px;color:var(--ink-3)}
+footer{max-width:1240px;margin:80px auto 0;padding:32px 24px;border-top:1px solid var(--line);font-size:14px;color:var(--ink-3)}
+footer p{max-width:700px;margin:0 0 8px}
+#pm-bar{position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;gap:8px;font:500 13px/1 'IBM Plex Sans','Noto Sans TC',system-ui,sans-serif}
+#pm-bar a{padding:10px 14px;border-radius:999px;min-height:20px;display:inline-flex;align-items:center;text-decoration:none;box-shadow:var(--shadow)}
+#pm-bar a:first-child{background:var(--ink);color:var(--bg)}
+#pm-bar a:last-child{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+
+@media (max-width:599px){
+  .eq{flex-direction:column;align-items:stretch;gap:0}
+  .eq-n{align-self:flex-end;order:-1}
+  .eq .katex-display>.katex{font-size:.9em}
+}
+@media (max-width:767px){
+  body{font-size:16px}
+  .shell{padding:0 16px}
+  .appbar-in{padding:0 16px}
+  section.ch{padding:64px 0 16px}
+  h2{font-size:26px}
+  .plate{padding:18px 16px;margin-left:-4px;margin-right:-4px}
+  .dek{font-size:18px}
+  footer{padding:32px 16px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}
+
+/* ---- page additions (branching flows) ---- */
+.hero-fig{margin:8px 0 0;max-width:960px}
+.hero-fig svg{display:block;width:100%;height:auto}
+.hero-cap{font-size:14px;color:var(--ink-3);margin:6px 0 0;max-width:700px}
+.pg.c2{grid-template-columns:minmax(0,1fr)}
+@media (min-width:900px){.pg.c2{grid-template-columns:minmax(0,1fr) 260px}}
+.pg.c3{grid-template-columns:minmax(0,1fr)}
+@media (min-width:768px){.pg.c3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.ctl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 20px;align-items:end;margin:0 0 18px}
+.ctl-grid .full{grid-column:1/-1}
+.sub-h{font:500 12px/1.4 var(--f-mono);color:var(--ink-3);letter-spacing:.04em;margin:0 0 6px}
+.fig + .sub-h{margin-top:14px}
+select{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:500 13px/1 var(--f-body)}
+details.more{max-width:none}
+details.more.adv{margin:18px 0 0;background:var(--bg)}
+.prose details.more{max-width:700px}
+.pf{font-size:15px;line-height:1.75;color:var(--ink-2);margin:0 0 10px}
+.etab td.num{font-size:13px}
+.etab tbody tr{cursor:pointer;transition:background 160ms var(--ease)}
+.etab tbody tr:hover td{background:var(--surface-2)}
+.etab tbody tr[aria-selected=true] td{background:var(--accent-soft)}
+.etab tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.info{font-size:14px;line-height:1.65;color:var(--ink-2);margin:10px 0 0;min-height:3.3em}
+.info b{color:var(--ink);font-weight:600}
+.warn{font-size:13px;color:var(--ink-3);margin:6px 0 0}
+.formula-note{font-size:14px;color:var(--ink-3);margin:-10px 0 22px;max-width:700px}
+.mistakes{list-style:none;padding:0;margin:8px 0 24px;max-width:700px;counter-reset:mk}
+.mistakes li{position:relative;padding:14px 0 14px 44px;border-top:1px solid var(--line);counter-increment:mk;font-size:15px;line-height:1.75}
+.mistakes li::before{content:counter(mk,decimal-leading-zero);position:absolute;left:0;top:15px;font:500 13px/1.6 var(--f-mono);color:var(--accent)}
+.mistakes b{font-weight:600}
+svg .t1{stroke:var(--c-t1)}svg .t2{stroke:var(--c-t2);stroke-dasharray:9 5}svg .t3{stroke:var(--c-t3);stroke-dasharray:2 4;stroke-linecap:round}svg .t4{stroke:var(--c-t4);stroke-dasharray:9 4 2 4}
+svg .t1f{fill:var(--c-t1)}svg .t2f{fill:var(--c-t2)}svg .t3f{fill:var(--c-t3)}svg .t4f{fill:var(--c-t4)}
+svg .br{fill:none;stroke-width:2;stroke-linejoin:round}
+svg .brdel{fill:none;stroke-width:1.4;stroke-dasharray:3 3}
+svg .edge{stroke:var(--line);stroke-width:1.5}
+svg .edge.on{stroke:var(--accent);stroke-width:3}
+svg .node{fill:var(--surface);stroke:var(--ink-3);stroke-width:1.5}
+svg .node.on{stroke:var(--accent);stroke-width:2.5}
+svg .leaf{cursor:pointer}
+svg .leaf:focus{outline:none}
+svg .leaf:focus-visible .node{stroke:var(--accent);stroke-width:3}
+svg .nl{font:500 12px var(--f-mono);fill:var(--ink)}
+svg .wl{font:400 12px var(--f-mono);fill:var(--ink-3)}
+svg .barq{fill:var(--c-t1);opacity:.35}
+svg .bar{fill:var(--c-t1);opacity:.55;transition:opacity 160ms var(--ease)}
+svg .bar.sel{opacity:1;stroke:var(--accent);stroke-width:2}
+svg .barhit{fill:transparent;cursor:pointer}
+svg .barhit:hover + .bar{opacity:.8}
+svg .stepl{fill:none;stroke:var(--ink);stroke-width:1.5}
+svg .traj{fill:none;stroke:var(--c-t1);stroke-width:1.2;opacity:.6}
+svg .alive{stroke:var(--surface);stroke-width:2}
+svg .selln{stroke:var(--accent);stroke-width:1.5;stroke-dasharray:1.5 3;fill:none;stroke-linecap:round}
+svg .diam{fill:var(--surface);stroke:var(--ink-2);stroke-width:1.5}
+svg .open{fill:var(--surface);stroke:var(--ink);stroke-width:1.5}
+svg .tlab{font:500 12px var(--f-body)}
+@media (max-width:767px){.ctl-grid{grid-template-columns:minmax(0,1fr)}}
+.lg.box::before{width:18px;height:10px;border:0;background:var(--c-t1);opacity:.4}
+.lg.noline::before{display:none}
+.etab{width:auto;min-width:min(100%,460px)}
+#f2-fig svg{margin:0 auto}
+table.nw td:first-child,table.nw td:nth-child(2){white-space:nowrap}
+@media (max-width:639px){table.stack td.num{text-align:left}}
+</style>
+</head>
+<body>
+<a class="sr" href="#main">跳到內容</a>
+<header class="appbar" id="appbar"><div class="appbar-in">
+  <span class="no">No. 699</span>
+  <span class="ttl">Branching Flows：讓元素分裂與刪除的 flow matching</span>
+  <button class="icon-btn" id="theme" type="button" aria-label="切換深色／淺色模式"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-3.14-9.8A9 9 0 0 0 12 3z"/></svg></button>
+</div></header>
+<nav class="tocbar" id="tocbar" aria-label="章節"></nav>
+
+<div class="shell">
+<nav class="toc" aria-label="章節目錄"><ol id="toc"></ol></nav>
+<main id="main">
+
+<!-- S0 ============================================================ -->
+<section class="hero" id="top" data-toc="00" data-tt="摘要">
+  <div class="eyebrow"><b>No. 699</b> · 互動教學 · arXiv 2511.09465</div>
+  <h1><span class="lat">Branching Flows</span>：讓元素分裂與刪除的 <span class="lat">flow matching</span></h1>
+  <p class="dek">元素沿著二元樹分裂與刪除，因此生成時元素個數可以改變；模型只學每個元素的分裂率與刪除率。</p>
+  <p class="byline">Lukas Billera、Hedwig Nora Nordlinder、Jack Collier Ryder、Anton Oresten、Aron Stålmarck、Theodor Mosetti Björk、Ben Murrell（Karolinska Institutet）〈Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions〉</p>
+  <div class="hero-fig" id="hero-fig" aria-hidden="true"><svg></svg></div>
+  <p class="hero-cap">上圖：兩個起點元素（左側方塊）在 t 由 0 到 1 的過程中分裂成四條軌跡，其中一條在途中被刪除（×），最後四個元素落在資料值上（右側圓點）。這是第 5 節互動元件 C2 的一個樣本（seed 7、σ = 0.3）。</p>
+  <div class="facts">
+    <div class="fact"><span class="n">01 · 分裂與刪除</span><p>生成過程中，元素可以原地複製成兩個（稱為分裂），或被刪除；所以起點與終點的元素個數可以不同。</p></div>
+    <div class="fact"><span class="n">02 · 樹只在訓練時出現</span><p>訓練時用一片二元樹（每個節點至多分成兩支的樹）把起點元素連到資料元素；模型不學樹，只學每個元素在生成結束前還會分裂幾次、會不會被刪除。</p></div>
+    <div class="fact"><span class="n">03 · 任何狀態空間</span><p>同一框架可搭配離散、連續與旋轉等狀態；論文在小分子、抗體序列與蛋白質結構上示範。</p></div>
+  </div>
+  <div class="links">
+    <a class="btn fill" href="https://arxiv.org/abs/2511.09465">閱讀原文 arXiv ↗</a>
+    <a class="btn" href="../index.html#paper-699">在關聯圖中查看</a>
+    <a class="btn" href="bf-lineage-overview.html">研究筆記總覽</a>
+  </div>
+</section>
+
+<!-- S1 ============================================================ -->
+<section class="ch" id="problem" data-toc="01" data-tt="問題">
+  <div class="ch-num">01 · 問題</div>
+  <h2>元素個數事先未知時，固定長度模型必須事先指定元素個數</h2>
+  <div class="prose">
+    <p>Diffusion 與 flow matching 把一個容易抽樣的分布逐步運送到資料分布。它們在「狀態的元素個數事先固定」的領域表現良好，例如影像的像素數固定。分子的原子數、蛋白質的胺基酸數與序列長度則事先未知，需要另外處理（§1）。論文整理了三類現有做法：</p>
+    <ol>
+      <li><b>自回歸（autoregressive, AR）模型</b>以停止 token 控制長度，但主要用於離散 token，而且由左到右生成；連續狀態的 AR 模型存在，但研究較少（§1）。</li>
+      <li><b>Diffusion／flow matching</b> 不必由左到右，適合格點與固定長度的序列，但無法自然地改變長度（§1）。</li>
+      <li><b>既有的變長方法</b>：Edit Flows 以插入與刪除處理變長，但只適用離散序列；連續狀態的 Transdimensional Jump Diffusion 對新增元素使用近似，作者認為不清楚它能否擴展到複雜情形（§1、§5）。</li>
+    </ol>
+    <p>作者特別指出<b>未知長度的中段取樣</b>（unknown-length infix sampling）：兩側區段已知，中間要插入一段長度未知的片段。例如已知抗體的 framework 區段與結合姿勢，要設計 CDR（互補決定區）時，固定長度模型必須先指定 CDR 的長度，作者稱這種要求為「absurd」（§1）。這個問題還有一個「軟」版本：即使不固定兩側，固定長度模型在生成途中也常先讓兩側區段成形，之後模型無法再控制夾在中間的元素個數（§1）。</p>
+    <p>所以兩類主流方法各缺一件事：AR 模型能決定長度，但由左到右且主要適用離散 token；固定長度的 diffusion／flow 不限方向，但必須事先指定元素個數。Branching Flows 讓元素在生成過程中分裂或被刪除，元素個數由模型在生成時決定。論文以奈米抗體的 CDR3 為例示範這種中段取樣：模型生成的 CDR3 長度在結合狀態為 7–29、未結合狀態為 7–40 個殘基（§4.3.1）。</p>
+    <p class="read">延伸閱讀：<a href="bf-lineage-overview.html">Branching Flows 的研究脈絡總覽</a>、<a href="bf-variable-length-prior-work.html">可變長度生成的前作</a></p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">什麼是「未知長度的中段取樣」？AR 與固定長度 diffusion／flow 各缺什麼？</p>
+      <p class="a">兩側區段已知、要插入一段長度未知的片段（例：設計抗體 CDR 時須先指定長度）。AR 以停止 token 控制長度，但由左到右且主要適用離散；固定長度 diffusion／flow 必須事先指定元素數（§1）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S2 ============================================================ -->
+<section class="ch" id="gm" data-toc="02" data-tt="Generator Matching">
+  <div class="ch-num">02 · Generator Matching</div>
+  <h2>Generator Matching 以條件路徑訓練邊際過程</h2>
+  <div class="prose">
+    <p>本頁的時間慣例與 flow matching 相同：$t=0$ 為容易抽樣的分布 $p$，$t=1$ 為資料分布 $q$。時間 $t$ 的狀態寫成 $X_t=(X_t^{(1)},\dots,X_t^{(L_t)})$，是一個有序的元素列表，長度為 $L_t$；從本節起，$X_t$ 一律指整個列表，單一元素寫 $X_t^{(i)}$。第 4 節會說明 $L_t$ 可以隨時間改變。</p>
+    <p>Generator Matching（GM；Holderrieth et al. 2024）是 flow matching 的推廣。它先選一個輔助變數 $Z$，再為每個 $Z=z$ 指定一條條件路徑（§2.1）：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$Z\sim p_Z,\qquad X_t\mid (Z=z)\sim p_{t\mid Z}(dx\mid z)\quad\Longrightarrow\quad X_t\sim p_t(dx)$$</div><span class="eq-n">§2.1</span></div>
+  <div class="prose">
+    <p>條件族的選法要使邊際化之後 $p_0=p$、$p_1=q$。常見做法是抽 $X_0\sim p$、$X_1\sim q$，令 $Z$ 包含這兩者，讓條件過程從 $X_0$ 出發、在 $X_1$ 結束。</p>
+    <p>描述一個馬可夫過程的方式是它的 generator $\mathcal L_t$：對測試函數 $f$，$\mathcal L_tf(x)=\frac{d}{ds}\mathbb E[f(X_s)\mid X_t=x]\big|_{s=t}$，也就是「從 $x$ 出發，$f$ 的期望值的瞬時變化率」。給定 $Z=z$ 的條件過程有自己的條件 generator $\mathcal L^z_t$。本文的分裂與刪除是跳躍（jump），跳躍過程的 generator 寫成</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\mathcal L_tf(x)=\int\big(f(y)-f(x)\big)\,Q_t(dy;x)$$</div><span class="eq-n">App. E.1</span></div>
+  <div class="prose">
+    <p>其中 $Q_t(dy;x)$ 是從 $x$ 跳到 $y$ 的速率。訓練時，神經網路的 generator $\mathcal L^\theta_t$ 對條件 generator 做回歸（conditional generator matching），損失是一個 <b>Bregman divergence</b>：對嚴格凸函數 $\varphi$，</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$D(a,b)=\varphi(a)-\varphi(b)-\langle a-b,\nabla\varphi(b)\rangle$$</div><span class="eq-n">定義</span></div>
+  <div class="prose">
+    <p>第一槽 $a$ 放條件目標，第二槽 $b$ 放模型輸出。Bregman divergence 的關鍵性質是：$\mathbb E[D(a,b)]$ 對 $b$ 的最小值發生在 $b=\mathbb E[a]$。最簡單的例子是 $\varphi(a)=a^2$，此時 $D(a,b)=(a-b)^2$，而 $\arg\min_b\mathbb E(a-b)^2=\mathbb E[a]$。因此「以條件目標做回歸」學到的是條件目標在給定 $X_t$ 下的期望，而這個期望 generator 生成邊際路徑 $p_t$（§2.1）。</p>
+    <p><b>Auxiliary GM</b>：除了 $Z$，還可以加一個隨時間變化的輔助過程 $G_t$，得到聯合的條件路徑 $(X_t,G_t)\mid Z$；擴充後的狀態寫成 $\tilde X_t=(X_t,G_t)$。訓練的模型仍然只作用在 $X_t$ 上，對 $G_t$ 與 $Z$ 都邊際化。Edit Flows 已在離散情形使用這個做法；本文在 App. E.3 把它推廣到 GM 允許的任何過程（§2.1）。在 Branching Flows 中，$G_t$ 記錄每個元素正位於樹的哪一條分支上（第 5 節）。</p>
+    <p class="read">延伸閱讀：<a href="bf-flow-matching-to-generator-matching.html">從 flow matching 到 Generator Matching 與 Auxiliary Generator Matching</a>、<a href="flow-matching-velocity-target.html">Flow matching 的速度目標</a></p>
+  </div>
+  <details class="more">
+    <summary>符號表（含首次定義的章節）</summary>
+    <div class="qa"><div class="tscroll" tabindex="0" role="region" aria-label="符號表（可橫向捲動）" style="margin-top:12px"><table>
+      <thead><tr><th>符號</th><th>意義</th><th>首次定義</th></tr></thead><tbody>
+      <tr><td>$t\in[0,1]$</td><td>生成時間；$t=0$ 為簡單分布、$t=1$ 為資料</td><td>02</td></tr>
+      <tr><td>$X_t$、$L_t$</td><td>時間 $t$ 的有序元素列表（整個狀態）與其長度；單一元素寫 $X_t^{(i)}$</td><td>02</td></tr>
+      <tr><td>$p$、$q$</td><td>起點分布、資料分布</td><td>02</td></tr>
+      <tr><td>$Z$、$p_Z$、$p_{t\mid Z}$</td><td>輔助變數、其分布、給定 $Z$ 的條件路徑</td><td>02</td></tr>
+      <tr><td>$\mathcal L_t$、$\mathcal L^z_t$、$\mathcal L^\theta_t$</td><td>generator、給定 $Z=z$ 的條件 generator、模型的 generator</td><td>02</td></tr>
+      <tr><td>$G_t$、$\tilde X_t$</td><td>輔助過程（本文為分支指標）、擴充狀態 $(X_t,G_t)$</td><td>02；05 具體化</td></tr>
+      <tr><td>$D(a,b)$</td><td>Bregman divergence；第一槽為條件目標，第二槽為模型輸出</td><td>02</td></tr>
+      <tr><td>$H$、$F_H$、$S_H$、$h$</td><td>hazard 分布、CDF、survival function $1-F_H$、hazard rate</td><td>03</td></tr>
+      <tr><td>$T_1,\dots,T_n$</td><td>i.i.d. 事件時間（不是森林 $\mathcal T$）</td><td>03</td></tr>
+      <tr><td>$R$、$V_t$、$W_t$</td><td>剩餘事件數、下一事件時刻、等待時間 $V_t-t$</td><td>03</td></tr>
+      <tr><td>$N_t$、$n_t$、$z_c$、$h_{\text{inc}}$</td><td>計數過程已發生的事件數及其值、總事件數、「加 1」事件的 hazard rate（論文 App. B 把計數寫成 $X_t$，本頁改名）</td><td>03</td></tr>
+      <tr><td>$E$、$\ell_0$、$\ell_1$</td><td>單一元素的空間、$x_0$ 與 $x_1$ 的長度</td><td>04</td></tr>
+      <tr><td>ø、$X_1^{+\text{ø}}$、$L_1^{+\text{ø}}$</td><td>待刪除元素、插入待刪除元素後的 $t=1$ 列表與其長度</td><td>04</td></tr>
+      <tr><td>$\mathcal T$、$w_i$、$A$、$a_i$</td><td>有序平面樹森林、節點 $n_i$ 子樹的葉數、錨點集合、節點 $n_i$ 的錨點</td><td>04</td></tr>
+      <tr><td>$g_t=(\tau_t,b_t)$、↑、↓</td><td>分支指標：樹編號與由根往下的路徑（↑ 第一個子節點、↓ 第二個）</td><td>05</td></tr>
+      <tr><td>$H_{\text{split}}$、$F_{\text{split}}$、$h_{\text{split}}$、$h_{\text{del}}$</td><td>分裂 hazard 分布、其 CDF、hazard rate；刪除 hazard rate</td><td>05</td></tr>
+      <tr><td>$\sigma$</td><td>C2 布朗橋的擴散係數（本頁設定）</td><td>05</td></tr>
+      <tr><td>$K$、$\langle\cdot,\cdot\rangle$</td><td>線性參數化 $\mathcal L_tf=\langle Kf,F_t\rangle$ 中作用在 $f$ 上的線性算子與內積</td><td>06</td></tr>
+      <tr><td>$R_t(x)$、$\rho_t(x)$、$F^{\text{base}}_t(x)$</td><td>分裂數、刪除機率、base 參數；條件版加上標 $Z,G_t$，模型版加上標 $\theta$</td><td>06</td></tr>
+      <tr><td>$D^{\text{base}}_{t,X_t,i}$</td><td>第 $i$ 個元素 base 項的 Bregman divergence</td><td>06</td></tr>
+      <tr><td>$\mu_{z_c\mid n_t}$、$\bar R_t(n_t)$</td><td>總計數的後驗平均 $\mathbb E[Z_c\mid N_t=n_t]$、邊際剩餘數 $\mu_{z_c\mid n_t}-n_t$</td><td>07</td></tr>
+      <tr><td>$\theta_{\text{OU}}$、$v_t$</td><td>OU 過程的均值回復率與瞬時變異數</td><td>08</td></tr>
+      </tbody></table></div></div>
+  </details>
+</section>
+
+<!-- S3 ============================================================ -->
+<section class="ch" id="hazard" data-toc="03" data-tt="Hazard 分布">
+  <div class="ch-num">03 · Hazard 分布</div>
+  <h2>Hazard 分布決定分裂與刪除在何時發生</h2>
+  <div class="prose">
+    <p>一棵樹在生成過程中要發生的分裂次數是一個計數；論文先在單一計數上建立工具，再把它放到樹的每條分支上（App. B 開頭）。</p>
+    <p>設事件時間的分布 $H$ 支撐在 $[0,1]$，CDF 為 $F_H$，survival function 為 $S_H=1-F_H$。<b>hazard rate</b> 定義為 $h(t)=f_H(t)/(1-F_H(t))$：在 $t$ 之前尚未發生的條件下，事件在 $t$ 附近單位時間內發生的機率。由 $S_H'=-hS_H$ 積分得 $\int_0^th(s)\,ds=-\log(1-F_H(t))$。論文寫道：非負的 $h$ 只要滿足 $\int_0^1h(t)\,dt=\infty$，就給出一個支撐在 $[0,1]$、在 $t=1$ 沒有點質量（atom）的 hazard 分布，所以事件必然在 $t=1$ 前發生（App. B.1.1，這是充分條件）。反方向也成立：$S_H(1)=\exp\!\big(-\int_0^1h\big)$，所以 $S_H(1)=0$ 也蘊含 $\int_0^1h=\infty$ <span class="tag">本頁推導</span>。</p>
+    <p>論文使用的 hazard 都是 Beta$(1,b)$ 分布，有時縮放到 $[0,c]$。此時 $S(t)=(1-t/c)^b$、$h(t)=b/(c-t)$ <span class="tag">本頁推導</span>。QM9 的分裂 hazard 是 Beta$(1,3/2)$，$h(t)=1.5/(1-t)$；$U(0,1)$ 的 $h(t)=1/(1-t)$。兩者在 $t\to1$ 發散，積分為無窮大，符合上面的條件。</p>
+    <h3>從 i.i.d. 事件時間到計數 CTMC</h3>
+    <p>設 $n$ 個事件時間 $T_1,\dots,T_n$ 獨立同分布於 $H$，$N_t=\sum_i\mathbb 1\{T_i\le t\}$ 是到時間 $t$ 已發生的事件數，其值記為 $n_t$（論文 App. B 寫 $X_t$；本頁改名，以免與元素列表 $X_t$ 混淆）。每個事件獨立地以機率 $F_H(t)$ 已發生，所以 $N_t\sim\mathrm{Binomial}(n,F_H(t))$ <span class="tag">本頁推導</span>。</p>
+    <p><b>Lemma B.1.1</b>：令剩餘數 $R=n-n_t$，則 $P[N_{t+\delta}=n_t+1\mid N_t=n_t]=R\,h(t)\,\delta+o(\delta)$。證明分兩行：單一尚未發生的事件在 $(t,t+\delta]$ 發生的機率為 $p_\delta=1-S(t+\delta)/S(t)=h(t)\delta+o(\delta)$；$R$ 個中恰好一個發生的機率為 $Rp_\delta(1-p_\delta)^{R-1}=Rh(t)\delta+o(\delta)$。<b>Cor. B.1.2</b> 因此說：i.i.d. 事件時間的計數就是一個連續時間馬可夫鏈（CTMC），加 1 的速率等於「剩餘次數 × hazard rate」。給定總事件數 $z_c$，條件 CTMC 寫成</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$Q^{z_c}_t(n_t+1\mid n_t)=(z_c-n_t)\,h_{\text{inc}}(t)\,\mathbb 1\{n_t\lt z_c\}$$</div><span class="eq-n">App. B.1.1</span></div>
+  <div class="prose">
+    <p>$h_{\text{inc}}$ 是「加 1」（increment）事件的 hazard rate；第 5 節把它搬到樹上時改名為 $h_{\text{split}}$。速率正比於剩餘次數，所以剩 $R$ 個事件時加 1 的速率是 $Rh(t)$，計數幾乎必然在 $t=1$ 停在 $z_c$。</p>
+    <h3>下一事件時刻的閉式 quantile</h3>
+    <p>抽樣時需要「下一事件何時發生」。<b>Thm B.1.3</b>：已知 $t$ 時剩 $R$ 個事件，下一事件時刻 $V_t$ 滿足 $P(V_t\ge y)=\big(S_H(y)/S_H(t)\big)^R$（論文證明中間一行漏了 $R$ 次方，結論正確），因此</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$V_t=F_H^{-1}\!\Big(1-S_H(t)\,(1-U)^{1/R}\Big),\qquad W_t=V_t-t,\qquad U\sim\mathrm{Unif}(0,1)$$</div><span class="eq-n">Thm B.1.3、Cor. B.1.4</span></div>
+  <div class="prose">
+    <p>代入 Beta$(1,b)$ 縮放到 $[0,c]$ 的 $F^{-1}(u)=c\big(1-(1-u)^{1/b}\big)$，得到 $V_t=c-(c-t)(1-U)^{1/(bR)}$，期望 $\mathbb E[V_t]=t+\frac{c-t}{bR+1}$，中位數 $c-(c-t)\,2^{-1/(bR)}$ <span class="tag">本頁推導</span>。例如 Beta$(1,3/2)$、$R=3$、$t=0.5$：$h(0.5)=3$，$\mathbb E[V_t]=0.5+0.5/5.5=0.591$，中位數 0.571。</p>
+    <p><b>刪除</b>是同一個工具的特例。刪除流（App. B.2）的狀態只有「存在」與「已刪除」兩個，速率 $Q^{z_d}_t(1\mid 0)=z_d\,h_{\text{del}}(t)$，$z_d\in\{0,1\}$ 表示這個元素是否要被刪除。<b>Remark B.2.1</b> 指出它等於計數流剩 1 或 0 個事件的情形，所以刪除時刻就是上式取 $R=1$。在 $U(0,1)$ 刪除 hazard 下，$V_t=t+(1-t)U$，即 $V_t\sim U(t,1)$ <span class="tag">本頁推導</span>。</p>
+    <p>C1 比較兩種抽法：用 Thm B.1.3 的 quantile 直接抽，以及抽 $R$ 個條件於「尚未發生」的事件時間再取最小值。兩者應給出同一個分布。</p>
+  </div>
+
+  <div class="plate" id="c1">
+    <div class="plate-h"><span class="id">C1</span><h3>分裂等待時間：i.i.d. 事件時間與閉式 quantile</h3></div>
+    <p class="plate-lead">選 hazard、剩餘事件數 R 與目前時間 t。右圖兩組直方圖與粗線（閉式密度）應重合。</p>
+    <div class="ctl-grid">
+      <div class="full"><div class="sub-h" id="c1-hz-l">HAZARD 分布</div><div class="seg" id="c1-hz" role="group" aria-labelledby="c1-hz-l"></div></div>
+      <div class="rng"><label class="lbl" for="c1-R">剩餘事件數 R<output id="c1-Ro">3</output></label><input id="c1-R" type="range" min="1" max="20" step="1" value="3"></div>
+      <div class="rng"><label class="lbl" for="c1-t">目前時間 t<output id="c1-to">0.50</output></label><input id="c1-t" type="range" min="0" max="0.9" step="0.01" value="0.5"></div>
+      <div class="ctl-row"><button class="small-btn" type="button" id="c1-re">重新抽樣</button></div>
+    </div>
+    <div class="pg two">
+      <div>
+        <div class="sub-h">S(t) 與 F(t)</div>
+        <div class="fig" id="c1-sf"><svg role="img" aria-label="survival function 與 CDF"></svg></div>
+        <div class="sub-h">hazard rate h(t)</div>
+        <div class="fig" id="c1-h"><svg role="img" aria-label="hazard rate"></svg></div>
+      </div>
+      <div>
+        <div class="sub-h">下一事件時刻 V<sub>t</sub> 的分布（2000 個樣本）</div>
+        <div class="fig" id="c1-v"><svg role="img" aria-label="下一事件時刻的直方圖與閉式密度"></svg></div>
+        <div class="legend"><span class="lg box">Thm B.1.3 quantile 抽樣</span><span class="lg tot">R 個條件時間取最小（階梯線）</span><span class="lg acc">閉式密度</span></div>
+        <p class="readout" id="c1-ro" aria-live="polite"></p>
+        <p class="warn">MC 平均與閉式相差約 0.002，屬 2000 個樣本的取樣誤差。</p>
+      </div>
+    </div>
+    <p class="plate-f">讀數由本頁依 Thm B.1.3 即時計算；Beta(1, b) 的閉式為本頁推導。四個 hazard 對應論文設定：U(0,1)（QM9 刪除）、Beta(1, 3/2)（QM9 分裂）、Beta(1, 2)（抗體分裂）、Beta(1, 2) 縮放到 [0, 0.95]（La Proteina）。亂數為固定 seed 的 mulberry32。</p>
+  </div>
+  <div class="prose">
+    <p>可以觀察到四件事：R 越大，下一事件越早；兩組直方圖與閉式密度重合，這就是 Thm B.1.3；t 接近支撐終點時等待時間縮短，$h$ 發散；選 U(0,1) 且 R = 1 時，$V_t$ 在 $[t,1]$ 上均勻，這正是刪除的情形。</p>
+    <p class="read">延伸閱讀：<a href="psi-ctmc-discrete-diffusion-samplers.html">連續時間離散擴散（CTMC）與其採樣器</a></p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">$h(t)$ 的定義？什麼條件保證所有事件在 $t=1$ 前發生？Beta(1, 3/2) 的 $h$？</p>
+      <p class="a">$h=f_H/(1-F_H)$；論文：只要 $\int_0^1h\,dt=\infty$，$H$ 就在 1 無 atom，所有事件在 $t=1$ 前發生（App. B.1）；反方向由 $S_H(1)=\exp(-\int_0^1h)$ 得到（本頁推導）；Beta(1, 3/2)：$h=1.5/(1-t)$（本頁推導）。</p>
+      <p class="q">剩 $R$ 個事件時，增加 1 的速率與下一事件時刻的 quantile？</p>
+      <p class="a">速率 $Rh(t)$，即 $Q(n+1\mid n)=(z_c-n)h(t)$（Lemma B.1.1、Cor. B.1.2）；$V_t=F_H^{-1}(1-S_H(t)(1-U)^{1/R})$（Thm B.1.3）；例 $b=1.5,R=3,t=0.5$：$\mathbb E[V]=0.591$（本頁推導）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S4 ============================================================ -->
+<section class="ch" id="z" data-toc="04" data-tt="森林 Z">
+  <div class="ch-num">04 · 森林 Z</div>
+  <h2>輔助變數 Z 用一片二元樹森林連接 x₀ 與 x₁</h2>
+  <div class="prose">
+    <p>狀態是可變長度的有序列表，每個元素屬於空間 $E$（離散 token、$\mathbb R^n$ 中的座標、旋轉等）。資料 $x_1\sim q$ 的長度為 $\ell_1$，起點 $x_0\sim p$ 的長度為 $\ell_0$，兩者不必相等。Branching Flows 的輔助變數 $Z$ 要說明：每個起點元素經由哪些分裂與刪除，變成哪些資料元素（§3.1）。</p>
+    <ol>
+      <li><b>待刪除元素</b>：在 $X_1$ 中插入一些標記為 ø 的元素，得到 $X_1^{+\text{ø}}$，長度記為 $L_1^{+\text{ø}}$。要求 $L_1^{+\text{ø}}\gt L_0$（<b>條件 1</b>）。這些元素會在 $t\lt1$ 時被刪除，所以不出現在最終樣本中。（App. A.2 寫成非嚴格的 $\ell_1\ge\ell_0$，本頁以 §3.1 的嚴格不等式為準。）</li>
+      <li><b>森林</b> $\mathcal T=(\mathcal T_1,\dots,\mathcal T_{L_0})$：一組有序、帶標籤的二元有根<b>平面樹</b>。樹 $\mathcal T_i$ 的根對應 $X_0^{(i)}$；$X_1^{+\text{ø}}$ 的每個元素對應一片葉，平面樹的葉序與 $X_1^{+\text{ø}}$ 的順序一致。待刪除元素的葉標為 deleted，其餘節點標為 surviving。節點 $n_i$ 的子樹有 $w_i$ 片葉。</li>
+      <li><b>錨點</b> $A$：每個節點一個 $E$ 中的值 $a_i$。surviving 葉的錨點必須等於對應的 $X_1^{+\text{ø}}$ 元素（<b>條件 2</b>）；內部節點的錨點沒有限制，例如取子孫元素的重心。</li>
+    </ol>
+    <p>抽樣順序是 $X_1\sim q$ → $X_0\mid X_1$ → $X_1^{+\text{ø}}\mid X_1,X_0$ → $\mathcal T\mid X_1^{+\text{ø}},X_0$ → $A\mid X_1^{+\text{ø}},X_0,\mathcal T$，最後令</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$Z:=\big(X_1^{+\text{ø}},\,X_0,\,\mathcal T,\,A\big)$$</div><span class="eq-n">§3.1</span></div>
+  <div class="prose">
+    <p>所以 $Z$ 由四項組成：插入待刪除元素後的資料、起點、森林與錨點。因為 $\mathcal T$ 標記了哪些葉是 deleted，丟掉這些葉就還原 $X_1$，所以 $X_1$ 可由 $Z$ 還原。</p>
+    <p>$w_i$ 必須是子樹的<b>葉數</b>。論文 §3.1 的措辭是「number of descendants (including surviving and deleted)」，但 §3.2 用 $w_i-1$ 當剩餘分裂數；一棵有 $w$ 片葉的二元樹恰有 $w-1$ 個內部節點，每個內部節點對應一次分裂，所以只有葉數能使 $w_i-1$ 正確 <span class="tag">本頁推導</span>。若數子孫節點，下圖節點 8 會得到 4 而不是 3。</p>
+    <p>下圖是論文 Fig. 2 的森林：$x_1$ 有 4 個元素，$x_0$ 有 2 個元素，另有 1 個待刪除元素 $x_1^{+(2)\text{ø}}$。點選一片葉可看到它到根的路徑。</p>
+  </div>
+  <div class="plate" id="fig2">
+    <div class="plate-h"><span class="id">FIG. 2</span><h3>Fig. 2 的森林：葉、節點與剩餘分裂數</h3></div>
+    <p class="plate-lead">點選或以方向鍵選一片葉（Enter 確認）。路徑上每個內部節點的 w − 1 就是元素經過該節點前還要分裂的次數。</p>
+    <div class="fig" id="f2-fig"><svg role="img" aria-label="Fig. 2 的森林：兩棵樹，五片葉，第 2 片葉為待刪除元素"></svg></div>
+    <p class="info" id="f2-info" aria-live="polite">尚未選取葉。</p>
+    <p class="plate-f">樹的結構照論文 Fig. 2：$\mathcal T=((x_1^{+(1)},x_1^{+(2)\text{ø}}),(x_1^{+(3)},(x_1^{+(4)},x_1^{+(5)})))$。縱向位置是樹高，不是時間。</p>
+  </div>
+  <div class="prose">
+    <h3>論文實際使用的方案（App. A、F.2）</h3>
+    <div class="tscroll" tabindex="0" role="region" aria-label="Z 的具體方案（可橫向捲動）"><table class="stack">
+      <thead><tr><th>項目</th><th>方案</th></tr></thead><tbody>
+      <tr><td data-h="項目">$X_0$（A.1）</td><td data-h="方案">每個元素獨立抽自 base 分布：離散用 mask token、連續用標準等向高斯、旋轉用 SO(3) 均勻；長度 $1+\mathrm{Poisson}(\lambda)$，多數情形 $\lambda=0$，即從單一元素開始</td></tr>
+      <tr><td data-h="項目">待刪除元素（A.2）</td><td data-h="方案">複製某個 $X_1$ 元素的狀態，插在該元素任一側；數量為 $\mathrm{Poisson}(\max(\ell_0,\ell_1)d_r-\ell_1)$，$d_r\ge1$；或在 $\ell_0=1$ 時每個 $X_1$ 元素都複製一份</td></tr>
+      <tr><td data-h="項目">森林（A.3）</td><td data-h="方案">反向合併（backward coalescence）：從 $X_1^{+\text{ø}}$ 開始，均勻選一對相鄰元素合併成一個節點，直到剩 $\ell_0$ 個，依序成為各樹的根</td></tr>
+      <tr><td data-h="項目">錨點（A.4）</td><td data-h="方案">$\mathbb R^n$：兩子錨點依子孫數加權平均；流形：依子孫數加權的測地線內插；離散：所有內部錨點設為 mask token</td></tr>
+      </tbody></table></div>
+    <p>F.2 另外比較兩種合併策略：<b>Rich-get-richer</b>，相鄰對 $(i,i+1)$ 以正比於 $(w_i+w_{i+1})^\alpha$ 的機率被選，$\alpha=1$；<b>Proximity-weighted</b>，選錨點距離最小的相鄰對，平手時在小容差帶內隨機。另一種錨點選擇是依子孫數加權、隨機複製一個子節點的錨點（Fig. 13 的「Anchor: Random child」）。資料有組別時（例如蛋白質的不同鏈），不同組的元素不可合併，被固定元素隔開的元素也屬於不同組（App. A、F.4）。C2 的進階選項可以切換這三種合併策略與兩種錨點。</p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">$Z$ 由哪四項組成？條件 1、2 是什麼？為何 $X_1$ 可由 $Z$ 還原？</p>
+      <p class="a">$Z=(X_1^{+\text{ø}},X_0,\mathcal T,A)$；條件 1：$L_1^{+\text{ø}}\gt L_0$；條件 2：surviving 葉的錨點等於對應的 $X_1^{+\text{ø}}$ 元素；$\mathcal T$ 標記了哪些葉是 deleted（§3.1）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S5 ============================================================ -->
+<section class="ch" id="path" data-toc="05" data-tt="條件路徑">
+  <div class="ch-num">05 · 條件路徑</div>
+  <h2>條件路徑沿樹演化，在分叉處原地複製</h2>
+  <div class="prose">
+    <p>給定 $Z$，條件路徑要指定四件事（§3.2）：</p>
+    <ol>
+      <li><b>沿分支演化</b>：兩次事件之間，每個元素依 base generator 獨立演化，被引導到它所在分支「前方節點」的錨點 $a_i$；若一直走到 $t=1$，就會停在 $a_i$。base generator 可以是 GM 中任何逐元素的條件過程（drift、diffusion、jump）。</li>
+      <li><b>分裂</b>：元素被兩個相鄰的複本取代，兩個複本各自進入一條子分支。</li>
+      <li><b>分裂速率</b>：分裂 hazard 分布 $H_{\text{split}}$ 的 CDF 記為 $F_{\text{split}}$、hazard rate 記為 $h_{\text{split}}$（即第 3 節的 $h_{\text{inc}}$）。前方節點的子樹有 $w_i$ 片葉時，還剩 $w_i-1$ 次分裂，元素的分裂速率是 $(w_i-1)\,h_{\text{split}}(t)$。</li>
+      <li><b>刪除速率</b>：刪除 hazard 的 hazard rate 為 $h_{\text{del}}$。只有通往 deleted 葉的分支上速率為 $h_{\text{del}}(t)$；通往內部節點與 surviving 葉的分支上速率為 0。</li>
+    </ol>
+    <p>分裂後，兩條子分支的剩餘分裂數是 $(w_L-1)+(w_R-1)=w-2$，比分裂前恰好少 1 <span class="tag">本頁推導</span>。因此整片森林的總分裂速率等於 $h_{\text{split}}(t)$ 乘上尚未發生的分裂數；由 Lemma B.1.1，到時間 $t$ 已發生的分裂數服從 $\mathrm{Binomial}(L_1^{+\text{ø}}-L_0,\,F_{\text{split}}(t))$，期望為 $(L_1^{+\text{ø}}-L_0)F_{\text{split}}(t)$ <span class="tag">本頁推導</span>。hazard 保證所有事件在 $t=1$ 前用完，surviving 葉的錨點又等於 $x_1$ 的元素，所以條件路徑以機率 1 從 $x_0$ 走到 $x_1$（§3.2）。</p>
+    <p>分裂時新元素的值來自原地精確複製：兩個相鄰複本的值相同，之後各走一條子分支，被引導到各自子節點的錨點。所以模型沒有「插入分布」要學。這是與 Transdimensional Jump Diffusion（TDJ）的主要差別。在 QM9 上 Branching Flows 優於 TDJ，作者推測（§7「We suspect」）兩個原因：(a) TDJ 新增元素的位置在條件過程中耦合到某個資料元素，推論時的邊際分布是可能無限多個高斯的混合，難以近似；而分裂在給定 $X_t$ 下與 $X_1$ 無關。(b) TDJ 把離散的原子類型轉成連續向量，在其他情境中這種做法不如離散的擴散模型。</p>
+    <h3>分支指標</h3>
+    <p>只看狀態無法知道元素位於哪一條分支上，因此條件過程對 $X_t$ 本身不是馬可夫過程。論文把狀態擴充為 $\tilde X_t=(X_t,G_t)$，每個元素帶一個<b>分支指標</b> $g^{(i)}_t=(\tau^{(i)}_t,b^{(i)}_t)$，以「前方節點」識別分支：$\tau$ 是樹編號，$b$ 是由根往下的子節點序列，↑ 表示第一個子節點、↓ 表示第二個。$(\tau=k,b=\langle\rangle)$ 表示元素在第 $k$ 棵樹根的分支上，$\langle\uparrow\uparrow\downarrow\rangle$ 表示根的第一子的第一子的第二子。分裂運算 $\mathrm{split}_i$ 把第 $i$ 個元素換成兩個複本，分支指標分別附加 ↑ 與 ↓；刪除運算 $\mathrm{del}_i$ 移除第 $i$ 個元素（App. C）。</p>
+    <h3>條件路徑的抽樣</h3>
+    <p>給定 $Z$ 時，各元素沿分支獨立演化，但分支結構使時間 $t$ 的元素值彼此相依：同一次分裂產生的兩個元素在分裂時刻的值相同。所以不能像一般 flow matching 那樣逐元素獨立地抽 $X_t$。論文的做法是遞迴（§3.3）：從根出發，用 Cor. B.1.4 或 Remark B.2.1 抽下一次分裂或刪除的等待時間；再用逐元素的橋抽樣器 $p(\tilde x^{(k)}_v\mid\tilde x^{(k)}_s,a_k)$（$s\lt v$，$a_k$ 為前方節點的錨點）抽下一事件時刻（或目標時刻 $t$）的值；在分裂處複製後對兩條子分支遞迴。每片葉對應一條到根的路徑，複雜度與一般 GM 的逐元素分解相同，為 $O(L_1^{+\text{ø}})$。</p>
+    <p>C2 以一維的布朗橋實作這個遞迴 <span class="tag">本頁設定</span>。base 用常數擴散係數 $\sigma$ 的布朗橋，對應 Fig. 13 消融「Process: Brownian Motion」的精神，不是論文預設的 OU 過程。從 $(\tau,x)$ 朝 $t=1$ 的錨點 $a$，轉移分布為標準結果 <span class="tag">本頁推導</span>：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$x_u\mid x_\tau\sim\mathcal N\!\Big(x+\tfrac{u-\tau}{1-\tau}(a-x),\ \sigma^2\tfrac{(u-\tau)(1-u)}{1-\tau}\Big)$$</div><span class="eq-n">布朗橋</span></div>
+
+  <div class="plate" id="c2">
+    <div class="plate-h"><span class="id">C2</span><h3>Fig. 2 森林上的條件路徑</h3></div>
+    <p class="plate-lead">拖動 t 或按「播放」。每次分裂都是同一個值的兩個複本；刪除只發生在通往待刪除葉（ø）的分支上。</p>
+    <div class="ctl-grid">
+      <div class="rng"><label class="lbl" for="c2-t">時間 t<output id="c2-to">0.500</output></label><input id="c2-t" type="range" min="0" max="1" step="0.005" value="0.5"></div>
+      <div class="rng"><label class="lbl" for="c2-s">布朗橋 σ<output id="c2-so">0.50</output></label><input id="c2-s" type="range" min="0" max="1.5" step="0.05" value="0.5"></div>
+      <div><div class="sub-h" id="c2-hz-l">分裂 HAZARD</div><div class="seg" id="c2-hz" role="group" aria-labelledby="c2-hz-l"><button type="button" data-b="1.5" aria-pressed="true">Beta(1, 3/2)</button><button type="button" data-b="1" aria-pressed="false">U(0,1)</button></div></div>
+      <div class="ctl-row"><button class="small-btn pri" type="button" id="c2-play">播放</button><button class="small-btn hide" type="button" id="c2-back">t − 0.05</button><button class="small-btn hide" type="button" id="c2-fwd">t + 0.05</button><button class="small-btn" type="button" id="c2-re">重新抽樣</button></div>
+    </div>
+    <div class="pg c2">
+      <div>
+        <div class="fig" id="c2-fig"><svg role="img" aria-label="條件路徑"></svg></div>
+        <div class="legend" id="c2-leg"></div>
+      </div>
+      <div>
+        <div class="sub-h">森林（目前被元素佔據的分支加粗）</div>
+        <div class="fig" id="c2-mini"><svg role="img" aria-label="森林小圖"></svg></div>
+        <div class="sub-h">已發生的分裂數</div>
+        <div class="fig" id="c2-cnt"><svg role="img" aria-label="分裂累計數對時間"></svg></div>
+        <p class="warn">階梯線：本次樣本；點線：200 個樣本的平均；粗線：期望 (5 − L₀)F(t)。單一樣本是一條隨機階梯，不會貼合期望；200 個樣本的平均才會接近期望曲線。</p>
+      </div>
+    </div>
+    <p class="readout" id="c2-ro" aria-live="polite"></p>
+    <div class="tscroll" tabindex="0" role="region" aria-label="時間 t 的元素（可橫向捲動）"><table class="stack etab" id="c2-tab"><caption>時間 t 的元素（點選一列，主圖會畫出它到錨點的點線）</caption><thead></thead><tbody></tbody></table></div>
+    <details class="more adv" id="c2-adv">
+      <summary>進階：樹的選擇與條件目標（讀完第 6 節再展開）</summary>
+      <div class="qa">
+        <div class="ctl-grid" style="margin-top:12px">
+          <div><label class="sub-h" for="c2-pol" style="display:block">樹</label><select id="c2-pol"><option value="fig2">Fig. 2 的樹</option><option value="uniform">均勻相鄰合併（A.3）</option><option value="rich">Rich-get-richer（α = 1）</option><option value="proximity">Proximity weighted</option></select></div>
+          <div><div class="sub-h" id="c2-l0-l">起點元素數 L₀</div><div class="seg" id="c2-l0" role="group" aria-labelledby="c2-l0-l"></div></div>
+          <div><div class="sub-h" id="c2-an-l">內部錨點</div><div class="seg" id="c2-an" role="group" aria-labelledby="c2-an-l"><button type="button" data-a="mean" aria-pressed="true">加權平均</button><button type="button" data-a="child" aria-pressed="false">隨機子節點</button></div></div>
+          <label class="chk"><input type="checkbox" id="c2-show">顯示條件目標欄</label>
+        </div>
+        <p class="pf">Proximity weighted 在平手時取最左的一對（論文為容差帶內隨機，本頁簡化）。Fig. 2 的樹只有 2 棵；選 Fig. 2 時 L₀ 固定為 2。</p>
+      </div>
+    </details>
+    <p class="plate-f">本頁設定：一維連續元素；x₁ = (−1.4, −0.4, 0.6, 1.5)；待刪除元素複製 x₁⁽²⁾ = −0.4，插在它左側（A.2）；x₀ 的元素抽自 N(0, 1)；base 為擴散係數 σ 的布朗橋，不是論文預設的 OU；刪除 hazard 固定為 U(0,1)（QM9 預設）；時間格點 1/200。條件路徑由本頁依 §3.3 的遞迴即時抽樣。</p>
+    <p class="sr" aria-live="polite" id="c2-live"></p>
+  </div>
+  <div class="prose">
+    <p>可以觀察到：每次分裂都是同一值的兩個複本，之後各自走向不同錨點；無論 seed，$t=1$ 時恰為 4 個元素且等於 $x_1$；待刪除元素的分支在其隨機刪除時刻 $V\sim U(s,1)$（$s$ 為父節點的分裂時刻）結束，該時刻嚴格早於 $t=1$；Beta(1, 3/2) 的分裂比 U(0,1) 早，因為它的 $F$ 較大；$\sigma=0$ 時路徑是朝錨點的折線，加大 $\sigma$ 只改變值，不改變事件時間。</p>
+    <p class="read">延伸閱讀：<a href="bf-forest-z-and-conditional-path.html">Branching Flows 的核心構造：森林 Z、錨點與條件路徑</a></p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">分支前方節點子樹有 $w$ 片葉時元素的分裂速率？分裂後兩子分支剩幾次？刪除速率在哪些分支非零？</p>
+      <p class="a">$(w-1)h_{\text{split}}(t)$；$(w_L-1)+(w_R-1)=w-2$（本頁推導）；只在通往 deleted 葉的分支上為 $h_{\text{del}}(t)$，其餘為 0（§3.2）。</p>
+      <p class="q">分裂時新元素的值從哪裡來？作者推測 BF 在 QM9 優於 Transdimensional Jumps 的兩個原因？</p>
+      <p class="a">原地精確複製成兩個相鄰複本，各走一條子分支並被引導到子節點錨點；沒有要學的插入分布（§3.2）。作者推測（§7「We suspect」）：(a) TDJ 新增元素的推論邊際是高斯混合、難以近似，而分裂在給定 $X_t$ 下與 $X_1$ 無關；(b) TDJ 把離散原子類型轉成連續向量。</p>
+      <p class="q">為何不能逐元素獨立抽 $X_t$？論文怎麼抽？複雜度？</p>
+      <p class="a">分支結構使元素值互相相依；遞迴地抽下一事件等待時間、再抽該時刻的元素值（逐元素橋抽樣器 $p(x_v\mid x_s,a_k)$），在分裂處複製後遞迴；$O(L_1^{+\text{ø}})$（§3.3）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S6 ============================================================ -->
+<section class="ch" id="loss" data-toc="06" data-tt="損失">
+  <div class="ch-num">06 · 損失</div>
+  <h2>模型輸出三組逐元素的量，損失是三個 Bregman divergence 之和</h2>
+  <div class="prose">
+    <p>狀態空間是所有長度的列表的聯集 $S=\bigsqcup_{n\ge1}E^n$。分裂與刪除都是跳躍，跳躍 kernel 寫成（App. E.2）</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\begin{aligned}Q_t(dy;x)=\;&amp;\sum_i h_{\text{split}}(t)\,R_{t,i}(x)\,\delta_{\mathrm{split}_i(x)}(dy)\\&amp;+\sum_i h_{\text{del}}(t)\,\rho_{t,i}(x)\,\delta_{\mathrm{del}_i(x)}(dy)\end{aligned}$$</div><span class="eq-n">App. E.2</span></div>
+  <div class="prose">
+    <p>$R_{t,i}(x)$ 是第 $i$ 個元素的分裂數參數，$\rho_{t,i}(x)$ 是刪除機率參數；長度 $n=1$ 時刪除機率必須為 0，以免產生空列表。令 $K^{\text{split}}f=(f(\mathrm{split}_i(x))-f(x))_{i=1}^n$、$K^{\text{del}}f=(f(\mathrm{del}_i(x))-f(x))_{i=1}^n$，並定義帶權內積 $\langle v,w\rangle^{\text{split}}_{t,n}=h_{\text{split}}(t)\langle v,w\rangle_{\mathbb R^n}$、$\langle v,w\rangle^{\text{del}}_{t,n}=h_{\text{del}}(t)\langle v,w\rangle_{\mathbb R^n}$，加上 base 過程自己的部分，generator 寫成</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\begin{aligned}\mathcal L^{\text{branch}}_tf(x)=\;&amp;\langle K^{\text{split}}_{t,n}f(x),\,R_t(x)\rangle^{\text{split}}_{t,n}\\&amp;+\langle K^{\text{del}}_{t,n}f(x),\,\rho_t(x)\rangle^{\text{del}}_{t,n}\\&amp;+\langle K^{\text{base}}_{t,n}f(x),\,F^{\text{base}}_t(x)\rangle^{\text{base}}_{t,x}\end{aligned}$$</div><span class="eq-n">App. E.2</span></div>
+  <div class="prose">
+    <p>這個式子的意義是：generator 對參數 $(R,\rho,F^{\text{base}})$ 是線性的，形式為 $\mathcal L_tf=\langle Kf,F_t\rangle$。GM 的線性參數化正是 Bregman 回歸成立的前提。論文只考慮 $h_{\text{split}}(t)\gt0$、$h_{\text{del}}(t)\gt0$ 的時刻；hazard 為 0 時速率已知為 0，沒有東西要學。</p>
+    <p>模型輸入 $X_t$，對每個元素輸出三組量：$R^\theta_{t,i}\in(0,\infty)$ 預測到 $t=1$ 前還會分裂的次數；$\rho^\theta_{t,i}\in(0,1)$ 預測到 $t=1$ 前被刪除的機率；$F^{\theta,\text{base}}_{t,i}$ 是 base 過程的參數。對應的條件目標由 $Z$ 與 $G_t$ 讀出：$R^{Z,G_t}_{t,i}$ 是第 $i$ 個元素前方的剩餘分裂數（論文稱 number of split increments ahead，即前方節點的 $w-1$）；$\rho^{Z,G_t}_{t,i}\in\{0,1\}$ 表示它是否將被刪除；base 的目標是該元素所在分支前方節點的錨點，在內部分支上不是 $x_1$（§3.4）。損失是三個 Bregman divergence 之和：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\begin{aligned}\mathcal L_{\text{CBF}}(\theta)=\mathbb E_{t,Z,(X_t,G_t)}\Big[&amp;\sum_{i=1}^{L_t}\big(R^\theta_{t,i}-R^{Z,G_t}_{t,i}\log R^\theta_{t,i}\big)\\&amp;-\sum_{i=1}^{L_t}\big[\rho^{Z,G_t}_{t,i}\log\rho^\theta_{t,i}\\&amp;\qquad\quad+(1-\rho^{Z,G_t}_{t,i})\log(1-\rho^\theta_{t,i})\big]\\&amp;+\sum_{i=1}^{L_t}D^{\text{base}}_{t,X_t,i}\big(F^{Z,G_t,\text{base}}_{t,i},F^{\theta,\text{base}}_{t,i}\big)\Big]\end{aligned}$$</div><span class="eq-n">Eq. 1</span></div>
+  <p class="formula-note">Eq. (1) 省略了兩件論文未指明的事：E.2 內積中的 $h(t)$ 權重是否乘上（論文只說「appropriately scaled」並引 Billera et al. 2025），以及訓練時 $t$ 的抽樣分布。</p>
+  <div class="prose">
+    <p>第一項是 Poisson 型的 Bregman divergence：取 $\varphi(r)=r\log r-r$，得 $D_\varphi(a,b)=a\log\frac ab-a+b$，去掉不含 $b$ 的項就是 $b-a\log b$ <span class="tag">本頁推導</span>。它也等於 Poisson($b$) 分布對觀測 $a$ 的負對數概似去掉常數 $\log a!$。第二項是二元交叉熵，即 Bernoulli($\rho^\theta$) 的負對數概似。第三項 $D^{\text{base}}_{t,X_t,i}$ 是所選 base 過程自己的 Bregman divergence，論文假設它可逐元素分離（E.4）；例如連續狀態的端點回歸可用平方誤差，離散狀態可用交叉熵 <span class="tag">本頁設定：舉例</span>。</p>
+    <p>所以：$R^\theta$ 用 Poisson 型損失 $R^\theta-R\log R^\theta$，$\rho^\theta$ 用二元交叉熵，$F^{\theta,\text{base}}$ 用 base 過程的 Bregman，目標是前方節點的錨點。模型輸入只有 $X_t$，不含 $G_t$（§3.4）。論文稱這種參數化為「X1-prediction」：模型預測的是到 $t=1$ 為止的量，而不是瞬時速率。以 QM9 為例，模型實際輸出端點位置、端點離散狀態的 logits、每個元素到 $t=1$ 前預期分裂數的 log，以及一個刪除的 binary logit（App. F.1.3）。</p>
+    <p>回到 C2 展開「<a href="#c2-adv" id="open-adv">進階：樹的選擇與條件目標</a>」，可以看到時間 $t$ 每個元素的分支指標、$R^{Z,G}$、$\rho^{Z,G}$ 與錨點；表中 $\sum_iR_i$ 等於尚未發生的分裂數。</p>
+    <p class="read">延伸閱讀：<a href="bf-loss-and-design-space.html">Branching Flows 的損失、設計空間與實驗任務</a></p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">模型輸出哪三組量？各用什麼損失？輸入含 $G_t$ 嗎？</p>
+      <p class="a">$R^\theta\in(0,\infty)$ 預測到 $t=1$ 前的剩餘分裂數，用 Poisson 型 $R^\theta-R\log R^\theta$；$\rho^\theta\in(0,1)$ 預測到 $t=1$ 前被刪除的機率，用二元交叉熵；$F^{\theta,\text{base}}$ 用 base 過程的 Bregman，目標是前方節點的錨點；輸入只有 $X_t$（Eq. (1)、§3.4）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S7 ============================================================ -->
+<section class="ch" id="marginal" data-toc="07" data-tt="邊際化">
+  <div class="ch-num">07 · 邊際化</div>
+  <h2>模型只看 Xₜ，學到的是條件目標的後驗平均</h2>
+  <div class="prose">
+    <p>訓練目標用到 $Z$ 與 $G_t$，但模型只看 $X_t$。App. E.3 說明這樣訓練出的模型為什麼生成正確的邊際路徑。假設 $G$ 是離散且有限的集合，GM 的正則條件對邊際過程、$(X_t,G_t)$ 的聯合邊際與聯合條件都成立。令 $\mathcal L^g_t$ 為分支指標固定為 $g$ 時作用在 $X_t$ 上的 generator，$\mu^g_{X_t}(A):=p_{X_t,G_t}(A\times\{g\})$。論文依序證明四個結果：</p>
+    <ul>
+      <li><b>Lemma E.3.1</b>：$\partial_t\sum_g\int f\,d\mu^g_{X_t}=\sum_g\int\mathcal L^g_tf\,d\mu^g_{X_t}$，由聯合過程的 Kolmogorov 前向方程（KFE）得到。</li>
+      <li><b>Thm E.3.2</b>：$\mathcal L_tf(x):=\sum_g\mathcal L^g_tf(x)\,p_{G_t\mid X_t}(g\mid x)$ 解 $p_t$ 的 KFE；若 $\mathcal L^g_tf=\langle Kf,F^g_t\rangle_V$，則 $F_t(x)=\mathbb E_{G_t\mid X_t=x}[F^{G_t}_t(x)]$ 線性參數化 $\mathcal L_t$。</li>
+      <li><b>Thm E.3.4</b>：以 $G_t$ 為條件的損失與邊際損失對 $\theta$ 的梯度相同，見下式。</li>
+      <li><b>Remark E.3.5</b>：同時對 $Z$ 與 $G_t$ 邊際化，梯度仍然不變。</li>
+    </ul>
+  </div>
+  <div class="eq"><div class="eq-m">$$\nabla_\theta\,\mathbb E_{t,X_t,G_t}\,D\big(F^{G_t}_t(X_t),F^\theta_t(X_t)\big)=\nabla_\theta\,\mathbb E_{t,X_t}\,D\big(F_t(X_t),F^\theta_t(X_t)\big)$$</div><span class="eq-n">Thm E.3.4</span></div>
+  <div class="prose">
+    <p>論文的理由是「期望在梯度下可與 Bregman divergence 的左槽交換」。具體來說 <span class="tag">本頁推導</span>，$D(a,b)=\varphi(a)-\varphi(b)-\langle a-b,\nabla\varphi(b)\rangle$ 除了 $\varphi(a)$ 之外對 $a$ 是仿射的，而 $\varphi(a)$ 不含 $\theta$，對 $\theta$ 的梯度為 0；所以把 $a$ 換成它的條件期望不改變梯度。E.3 假設 $|G|\lt\infty$，而分支指標是任意長的 ↑／↓ 序列；論文未討論它如何落入這個假設。</p>
+    <p>教學上的結論是：最小化 Eq. (1) 的 $R^\theta$ 等於條件目標的後驗平均，$R_t(x)=\mathbb E[R^{Z,G_t}_{t,i}\mid X_t=x]$；模型學到的分裂速率是 $h_{\text{split}}(t)\cdot\mathbb E[R^{Z,G_t}_{t,i}\mid X_t]$，刪除速率是 $h_{\text{del}}(t)\cdot P(\text{第 }i\text{ 個元素將被刪除}\mid X_t)$。這就是「樹被邊際化掉」的確切意思：生成時不需要知道樹。</p>
+  </div>
+  <details class="more">
+    <summary>Thm E.3.2 與 E.3.4 的證明步驟</summary>
+    <div class="qa">
+      <p class="pf">Thm E.3.2：由 Lemma E.3.1，$\partial_t\int f\,dp_t=\sum_g\int\mathcal L^g_tf\,d\mu^g_{X_t}$。把 $\mu^g_{X_t}(dx)$ 寫成 $p_{G_t\mid X_t}(g\mid x)\,p_t(dx)$，交換加總與積分，得 $\partial_t\int f\,dp_t=\int\big[\sum_g\mathcal L^g_tf(x)\,p_{G_t\mid X_t}(g\mid x)\big]p_t(dx)=\int\mathcal L_tf\,dp_t$，即 $\mathcal L_t$ 解 $p_t$ 的 KFE。線性參數化時，$\sum_g\langle Kf,F^g_t\rangle\,p(g\mid x)=\langle Kf,\sum_gF^g_t\,p(g\mid x)\rangle$，所以參數取條件期望即可。</p>
+      <p class="pf">Thm E.3.4：$\mathbb E_{G_t\mid X_t}D(F^{G_t}_t,F^\theta_t)=\mathbb E[\varphi(F^{G_t}_t)]-\varphi(F^\theta_t)-\langle\mathbb E[F^{G_t}_t]-F^\theta_t,\nabla\varphi(F^\theta_t)\rangle$。第一項不含 $\theta$；後兩項只透過 $\mathbb E[F^{G_t}_t]=F_t$ 依賴條件目標，因此與 $D(F_t,F^\theta_t)$ 只差一個不含 $\theta$ 的常數，梯度相同。</p>
+    </div>
+  </details>
+  <div class="prose">
+    <h3>可算的例子：計數流的邊際 generator</h3>
+    <p>真正的 Branching Flows 邊際（含連續座標）沒有閉式，但第 3 節的計數流可以完整算出來。一棵樹的分裂總數就是一個計數，所以這是「樹被邊際化」的一維版本。計數流的損失是 Poisson 型 Bregman divergence（Eq. (2)）：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$D_R\big(R^{z_c}_t,R^\theta_t\big)=R^\theta_t-R^{z_c}_t\log R^\theta_t,\qquad R^{z_c}_t=z_c-n_t$$</div><span class="eq-n">Eq. 2</span></div>
+  <div class="prose">
+    <p>它在適當縮放的時間相依線性參數化下有效（引 Billera et al. 2025）。若總計數 $Z_c$ 是隨機的，$Z_c\sim p_{Z_c}$，模型只看到 $N_t=n_t$，不知道 $z_c$。對 $b$ 微分 $\mathbb E[b-a\log b]$ 得 $1-\mathbb E[a]/b=0$，所以 $b-a\log b$ 的最小值在 $b=\mathbb E[a]$ <span class="tag">本頁推導</span>。因此最小化者是（App. B.1.3）</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\bar R_t(n_t)=\mathbb E_{Z_c\mid n_t}\big[R^{Z_c}_t(n_t)\big]=\mu_{z_c\mid n_t}-n_t,\qquad \mu_{z_c\mid n_t}:=\mathbb E\big[Z_c\mid N_t=n_t\big]$$</div><span class="eq-n">App. B.1.3</span></div>
+  <div class="prose">
+    <p>$\mu_{z_c\mid n_t}$ 是給定 $N_t=n_t$ 時總計數的後驗平均，$\bar R_t$ 是<b>邊際剩餘數</b>（論文寫 $R_t(x_t)$；本頁加橫線，與條件剩餘數 $R=z_c-n_t$ 區分）。模型的 jump kernel 為 $Q_t(dy\mid n_t)=h(t)R^\theta_t(n_t)\,\delta_{n_t+1}(dy)$；抽樣時每步以機率 $\Delta t\cdot h(t)R^\theta_t(n_t)$ 加 1，當 $R^\theta_t=\bar R_t$ 且 $\Delta t\to0$ 時，$N_t$ 的分布就是邊際 $p_t$。</p>
+    <p>兩個先驗可以手算 <span class="tag">本頁推導</span>。(i) $Z_c\sim\mathrm{Poisson}(\lambda)$：由 Poisson thinning，已發生數 $\sim\mathrm{Poisson}(\lambda F(t))$ 與剩餘數 $\sim\mathrm{Poisson}(\lambda S(t))$ 互相獨立，所以 $\bar R_t(n_t)=\lambda S(t)$，與狀態無關。(ii) 一般先驗：$P(Z_c=n\mid N_t=k)\propto p_n\binom nkF(t)^kS(t)^{n-k}$（$n\ge k$），$\bar R_t(k)=\sum_nP(n\mid k)\,n-k$，依賴狀態。例如兩點先驗 $\{3,12\}$ 各半、Beta(1, 3/2)、$t=0.3$、$k=2$：後驗 $P(Z_c=3\mid k)=0.849$，$\bar R_t(2)=2.362$。</p>
+    <p>C3 的 $\bar R_t$ 是精確的貝氏後驗，代表模型完美學到時的值，不是訓練出的網路。C2 也只是給定 $Z$ 的條件路徑（一維、布朗橋）。這兩個元件分別展示條件路徑與邊際化，但都不是論文的完整模型。</p>
+  </div>
+
+  <div class="plate" id="c3">
+    <div class="plate-h"><span class="id">C3</span><h3>邊際化的可算例子：不知道總數的計數流</h3></div>
+    <p class="plate-lead">選先驗與 hazard，拖動 t 與 k。圖 A 是模型應學到的邊際剩餘數；圖 B 顯示它為何是損失的最小值；圖 C 用它抽樣，終值應重現先驗。</p>
+    <div class="ctl-grid">
+      <div class="full ctl-row" style="gap:12px 28px;align-items:flex-end"><div><div class="sub-h" id="c3-kind-l">先驗 p(Z<sub>c</sub>)</div><div class="seg" id="c3-kind" role="group" aria-labelledby="c3-kind-l"><button type="button" data-k="two" aria-pressed="true">兩點</button><button type="button" data-k="poisson" aria-pressed="false">Poisson</button></div></div>
+      <div><div class="sub-h" id="c3-hz-l">HAZARD</div><div class="seg" id="c3-hz" role="group" aria-labelledby="c3-hz-l"><button type="button" data-b="1.5" aria-pressed="true">Beta(1, 3/2)</button><button type="button" data-b="1" aria-pressed="false">U(0,1)</button><button type="button" data-b="2" aria-pressed="false">Beta(1, 2)</button></div></div></div>
+      <div class="rng c3two"><label class="lbl" for="c3-n1">n₁<output id="c3-n1o">3</output></label><input id="c3-n1" type="range" min="0" max="20" step="1" value="3"></div>
+      <div class="rng c3two"><label class="lbl" for="c3-n2">n₂<output id="c3-n2o">12</output></label><input id="c3-n2" type="range" min="0" max="30" step="1" value="12"></div>
+      <div class="rng c3two"><label class="lbl" for="c3-pi"><span>π = P(Z<sub>c</sub> = n₂)</span><output id="c3-pio">0.50</output></label><input id="c3-pi" type="range" min="0.05" max="0.95" step="0.05" value="0.5"></div>
+      <div class="rng c3poi hide"><label class="lbl" for="c3-lam">λ<output id="c3-lamo">8.0</output></label><input id="c3-lam" type="range" min="1" max="15" step="0.5" value="8"></div>
+      <div class="rng"><label class="lbl" for="c3-t">時間 t<output id="c3-to">0.30</output></label><input id="c3-t" type="range" min="0" max="0.99" step="0.01" value="0.3"></div>
+      <div class="rng"><label class="lbl" for="c3-k">已發生數 k<output id="c3-ko">2</output></label><input id="c3-k" type="range" min="0" max="12" step="1" value="2"></div>
+    </div>
+    <div class="pg c3">
+      <div>
+        <div class="sub-h">圖 A · 邊際剩餘數 R̄ₜ(k)（點長條可選 k）</div>
+        <div class="fig" id="c3-a"><svg role="img" aria-label="邊際剩餘數對 k"></svg></div>
+        <div class="sub-h">P(Nₜ = k)</div>
+        <div class="fig" id="c3-am"><svg role="img" aria-label="已發生數的邊際分布"></svg></div>
+      </div>
+      <div>
+        <div class="sub-h">圖 B · 給定 Nₜ = k：後驗 P(Z<sub>c</sub> = n | k)</div>
+        <div class="fig" id="c3-bp"><svg role="img" aria-label="總數的後驗分布"></svg></div>
+        <div class="sub-h">期望損失 E[b − (Z<sub>c</sub> − k) log b]</div>
+        <div class="fig" id="c3-bl"><svg role="img" aria-label="期望損失對 b"></svg></div>
+        <p class="readout" id="c3-rb" aria-live="polite"></p>
+      </div>
+    </div>
+    <div class="sub-h" style="margin-top:20px">圖 C · 不知道 z<sub>c</sub> 的抽樣器：每步以機率 Δt · h(t) · R̄ₜ(k) 加 1</div>
+    <div class="pg c3">
+      <div class="fig" id="c3-ct"><svg role="img" aria-label="20 條計數軌跡"></svg></div>
+      <div><div class="fig" id="c3-ch"><svg role="img" aria-label="2000 次終值直方圖與先驗"></svg></div>
+        <div class="legend"><span class="lg box">2000 次終值</span><span class="lg pt">先驗 pₙ</span></div></div>
+    </div>
+    <div class="ctl-row" style="margin-top:10px"><button class="small-btn" type="button" id="c3-re">重新模擬</button></div>
+    <p class="readout" id="c3-rc" aria-live="polite" style="margin-top:10px"></p>
+    <p class="warn">兩個 TV 同量級：差異來自有限樣本。本頁用 1000 步 cosine 格點；h = b/(1 − t) 在 t → 1 發散，最後幾步的 Δt · h 約為 2b/(N − j)，結果只對此格點驗證，不代表任意格點都成立。</p>
+    <p class="plate-f">R̄ₜ 是精確貝氏後驗（模型完美學到時的值），不是訓練出的網路；兩點與 Poisson 先驗的閉式為本頁推導。抽樣器照 App. B.1.3 字面的機率 Δt · h · R，超過 1 時截斷並計數（本頁設定）。Poisson 先驗截斷到 60 後重新正規化。</p>
+  </div>
+  <div class="prose">
+    <p>可以觀察到：Poisson 先驗下長條全部等高，等於 $\lambda S(t)$，剩餘數與已發生數無關；兩點先驗 $\{3,12\}$、$t=0.3$ 時，$k\ge4$ 只可能是 12，所以 $\bar R=12-k$，$k=3$ 時兩者皆可能，$\bar R=5.767$，$k=1,2$ 時約 2.3（偏向 3），$k=0$ 時 3.07；損失曲線的最小值恰在 $\bar R_t(k)$；抽樣器不知道 $z_c$，終值直方圖仍與先驗重合（預設下 Euler 的 TV 為 0.004，直接從先驗抽 2000 個的 TV 為 0.006）；$t=0$ 時只有 $k=0$ 可能，$\bar R_0(0)=\mathbb E[Z_c]$。</p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">最小化 Eq. (1) 的 $R^\theta$ 等於什麼？計數流在 Poisson 先驗下的 $\bar R_t$？</p>
+      <p class="a">條件目標的後驗平均：$R_t(x)=\mathbb E[R^{Z,G_t}\mid X_t=x]$；計數流 $\bar R_t(n_t)=\mu_{z_c\mid n_t}-n_t$（App. B.1.3、Thm E.3.2、E.3.4）；$b-a\log b$ 的最小值在 $b=\mathbb E[a]$（本頁推導）；Poisson($\lambda$) 先驗下 $\bar R_t=\lambda S(t)$，與狀態無關（本頁推導）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S8 ============================================================ -->
+<section class="ch" id="sampling" data-toc="08" data-tt="訓練與生成">
+  <div class="ch-num">08 · 訓練與生成</div>
+  <h2>生成時逐步抽分裂與刪除，不需要樹</h2>
+  <div class="prose">
+    <p>訓練與生成的流程如下（§3.5）。訓練需要樹與分支指標來讀出條件目標；生成只用模型的三組輸出。</p>
+  </div>
+  <div class="algo" role="table" aria-label="訓練程序">
+    <div class="row hd" role="row"><div role="columnheader">訓練（§3.5）</div><div class="ex-h" role="columnheader">說明</div></div>
+    <div class="row" role="row"><code role="cell">t ~ D,  X1 ~ q,  Z ~ p(Z | X1)</code><div class="ex" role="cell">抽時間、資料與 Z（待刪除元素、起點、森林、錨點）；論文未指明 D</div></div>
+    <div class="row" role="row"><code role="cell">(Xt, Gt) ~ p(· | Z)</code><div class="ex" role="cell">以第 5 節的遞迴抽條件路徑在時間 t 的狀態與分支指標</div></div>
+    <div class="row" role="row"><code role="cell">targets = (R, ρ, anchor)(Z, Gt)</code><div class="ex" role="cell">每個元素的剩餘分裂數、是否將被刪除、前方節點的錨點</div></div>
+    <div class="row" role="row"><code role="cell">θ ← θ − η ∇θ L_CBF(Xt)</code><div class="ex" role="cell">模型只吃 Xt；對 Eq. (1) 做一步梯度下降</div></div>
+  </div>
+  <div class="algo" role="table" aria-label="生成程序">
+    <div class="row hd" role="row"><div role="columnheader">生成（每個時間步 Δt）</div><div class="ex-h" role="columnheader">說明</div></div>
+    <div class="row" role="row"><code role="cell">Xt ← base_step(Xt, Fθ_base, Δt)</code><div class="ex" role="cell">依模型的期望 generator，逐元素走一步 base 過程</div></div>
+    <div class="row" role="row"><code role="cell">split_i  w.p. Δt · h_split(t) · Rθ_i</code><div class="ex" role="cell">以強度 h_split(t)·Rθ 決定哪些元素分裂</div></div>
+    <div class="row" role="row"><code role="cell">del_i    w.p. Δt · h_del(t) · ρθ_i</code><div class="ex" role="cell">以強度 h_del(t)·ρθ 決定哪些元素被刪除</div></div>
+    <div class="row" role="row"><code role="cell">remove deleted; duplicate split in place</code><div class="ex" role="cell">刪除者移除，分裂者原地複製成兩個相鄰元素；不用樹與分支指標</div></div>
+  </div>
+  <div class="prose">
+    <p>也就是說，生成時每一步先逐元素走一步 base 過程，再以強度 $h_{\text{split}}(t)R^\theta_{t,i}$ 與 $h_{\text{del}}(t)\rho^\theta_{t,i}$ 抽分裂與刪除，刪除者移除、分裂者原地複製；整個過程不用樹，也不用分支指標。QM9 的時間格點是 $t=1-(\cos(\pi s)+1)/2$，$s\in\{0,\frac1{1000},\dots,1\}$，共 1000 步（F.1.3）；ChainStorm 用 400 步、La Proteina 用 500 步（同一 cosine 形式），抗體用 1,000 個等距步（F.3.4）。一步之內的細節，例如機率超過 1、同一步內多次分裂、$t=1$ 處 $h$ 發散的收尾，論文沒有說明。</p>
+    <h3>Base 過程</h3>
+    <p><b>連續狀態</b>（單一元素，本頁寫 $X^{(i)}_t$，論文寫 $X_t$）使用時間非齊次的 Ornstein–Uhlenbeck（OU）過程：</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$dX^{(i)}_t=\theta_{\text{OU}}\big(\mu-X^{(i)}_t\big)\,dt+\sqrt{v_t}\,dW_t$$</div><span class="eq-n">Eq. 3</span></div>
+  <div class="prose">
+    <p>條件化到錨點時，以 $dX^{(i)}_t=\theta_{\text{OU}}(x_1-X^{(i)}_t)\,dt+\sqrt{v_t}\,dW_t$（Eq. (4)）為無條件過程，轉移密度取自 Albano 與 Giorno（2020）的更一般形式（Eq. (5)），仍是高斯。$\theta_{\text{OU}}$ 是均值回復率，$v_t$ 是瞬時變異數；論文沒有寫出 $v_t$ 的函數形式與橋密度。</p>
+    <p><b>離散狀態</b>使用 Discrete Flow Matching（DFM；Gat et al. 2024）的一個實例，含 unmasking 與 uniform noise（§3.3）。因為每次分裂後要從分裂時刻 $t_0$ 重新出發，App. D.2 把 DFM 推廣到區間 $[t_0,1]$：令 $\kappa^1=F_1$、$\kappa^2=\omega_u(1-F_1)F_2$、$\kappa^3=1-\kappa^1-\kappa^2$，$\omega_u\in[0,1)$，內插與速率為</p>
+  </div>
+  <div class="eq"><div class="eq-m">$$\begin{aligned}p_t(x\mid x_{t_0},x_1)&amp;=\Big(\kappa^1_t-\kappa^1_{t_0}\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\Big)\delta_{x_1}+\Big(\kappa^2_t-\kappa^2_{t_0}\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\Big)p_u+\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\delta_{x_{t_0}}\\u_t&amp;=\Big(\dot\kappa^1_t-\kappa^1_t\tfrac{\dot\kappa^3_t}{\kappa^3_t}\Big)\delta_{x_1}+\Big(\dot\kappa^2_t-\kappa^2_t\tfrac{\dot\kappa^3_t}{\kappa^3_t}\Big)p_u+\tfrac{\dot\kappa^3_t}{\kappa^3_t}\delta_z\end{aligned}$$</div><span class="eq-n">App. D.2</span></div>
+  <div class="prose">
+    <p>速率 $u_t$ 不含 $t_0$ <span class="tag">本頁推導</span>：條件速率只依賴現在時刻與目標，不依賴上次分裂何時發生。所以每遇分裂就換一次錨點的分段構造，仍然可以由只看 $(t,X_t)$ 的模型學習。內部分支上的「$x_1$」是錨點，而離散狀態的內部錨點一律是 mask token（App. A.4）。<b>旋轉</b>（SO(3)）使用 OU 過程的流形版本，參數與歐氏部分相同（App. F.4）。</p>
+    <p class="read">延伸閱讀：<a href="bf-discrete-flow-matching-ctmc.html">Discrete Flow Matching 與離散元素的 base process</a>、<a href="mdlm-masked-diffusion-objective.html">MDLM：遮罩式擴散的訓練目標</a>、<a href="discrete-diffusion-foundations-d3pm.html">離散擴散的基礎：D3PM、Diffusion-LM 與 DiffusionBERT</a></p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">生成時每一步做什麼？用到樹嗎？QM9 的時間格點？</p>
+      <p class="a">先逐元素走一步 base；再以強度 $h_{\text{split}}(t)R^\theta_{t,i}$、$h_{\text{del}}(t)\rho^\theta_{t,i}$ 抽分裂與刪除，刪除者移除、分裂者原地複製；不用樹與分支指標；QM9 用 $t=1-(\cos(\pi s)+1)/2$、1000 步（§3.5、F.1.3）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S9 ============================================================ -->
+<section class="ch" id="results" data-toc="09" data-tt="實驗結果">
+  <div class="ch-num">09 · 實驗結果</div>
+  <h2>實驗結果：補全與抗體任務接近給定長度的 oracle</h2>
+  <div class="prose">
+    <p>論文在四個領域示範：QM9 小分子、抗體重鏈序列、蛋白質骨架（微調 ChainStorm）與 La Proteina 微調（§4）。作者說明他們只示範方法在多個領域可行，不做大規模基準比較（§7）。以下數字皆照原文，並註明表、列與訓練長度。</p>
+    <h3>QM9 小分子</h3>
+    <p>QM9 的主要指標是 JSDm（多變量 Jensen–Shannon divergence，越低越好），其餘欄為 1 − KS 統計量（越高越好）。Fig. 5 無條件生成（800k 步，ADiT 除外）中，BF Default 的 JSDm 為 0.080，給真實長度的 Multimodal FM* 為 0.063，Transdimensional Jumps 為 0.120；同樣訓練 400k 步時，Default 為 0.112、Multimodal FM 為 0.071（Fig. 13），差距較大。BF 的部分變體（Proximity Weighted Tree 0.069、$X_0$ 長度 1+Poisson(17) 0.070）較接近給長度的模型。</p>
+  </div>
+  <div class="tscroll" tabindex="0" role="region" aria-label="QM9 無條件生成（可橫向捲動）"><table>
+    <caption>Fig. 5 上半：QM9 無條件生成（800k 步；ADiT 除外）。JSDm 越低越好，其餘為 1 − KS 或比例，越高越好。</caption>
+    <thead><tr><th>模型</th><th class="num">JSDm ↓</th><th class="num">#Atoms</th><th class="num">Mol. weight</th><th class="num">Unique</th></tr></thead><tbody>
+    <tr><td>ADiT</td><td class="num">0.086</td><td class="num">0.988</td><td class="num">0.944</td><td class="num">0.979</td></tr>
+    <tr><td>Multimodal FM*（給真實長度）</td><td class="num">0.063</td><td class="num">0.993</td><td class="num">0.931</td><td class="num">0.965</td></tr>
+    <tr><td>Transdimensional Jumps</td><td class="num">0.120</td><td class="num">0.870</td><td class="num">0.883</td><td class="num">0.986</td></tr>
+    <tr class="hl"><td>BF Default</td><td class="num">0.080</td><td class="num">0.990</td><td class="num">0.902</td><td class="num">0.973</td></tr>
+    <tr><td>BF Permutation Equivariant</td><td class="num">0.092</td><td class="num">0.987</td><td class="num">0.871</td><td class="num">0.984</td></tr>
+    <tr><td>BF Proximity Weighted Tree</td><td class="num">0.069</td><td class="num">0.991</td><td class="num">0.902</td><td class="num">0.973</td></tr>
+    <tr><td>BF $X_0$ 1+Poisson(17)</td><td class="num">0.070</td><td class="num">0.977</td><td class="num">0.907</td><td class="num">0.973</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>讀這張表要注意三點：ADiT 的 Mol. weight 0.944 高於 BF Default 0.902；TDJ 的 Unique 0.986 高於 BF Default 0.973；BF 優於 TDJ 的兩個原因是作者的推測（第 5 節）。在分子補全任務（Fig. 5 下半，400k 步）中，只給長度條件的 MFM Length-conditional 的 JSDm 為 0.191，給 oracle 長度的 MFM 為 0.064，BF Default 為 0.079。</p>
+    <h3>抗體序列</h3>
+    <p>抗體任務比較 Branching Flows、給 oracle 長度的模型與 Edit Flows（Table 1，各欄為 1 − KS，越高越好）。Edit Flows 是作者自行實作，當時原作者沒有提供參考實作（§7）。</p>
+  </div>
+  <div class="tscroll" tabindex="0" role="region" aria-label="抗體序列結果（可橫向捲動）"><table class="nw">
+    <caption>Table 1：抗體重鏈序列（1 − KS）</caption>
+    <thead><tr><th>設定</th><th>模型</th><th class="num">Length</th><th class="num">Diversity</th><th class="num">Novelty</th><th class="num">CDR3 length</th><th class="num">AbNatiV</th></tr></thead><tbody>
+    <tr><td>無條件</td><td>Oracle length</td><td class="num">0.995</td><td class="num">0.899</td><td class="num">0.903</td><td class="num">0.984</td><td class="num">0.943</td></tr>
+    <tr class="hl"><td>無條件</td><td>Branching Flows</td><td class="num">0.986</td><td class="num">0.894</td><td class="num">0.888</td><td class="num">0.989</td><td class="num">0.931</td></tr>
+    <tr><td>無條件</td><td>Edit Flows</td><td class="num">0.989</td><td class="num">0.713</td><td class="num">0.770</td><td class="num">0.983</td><td class="num">0.769</td></tr>
+    <tr><td>條件</td><td>Oracle length</td><td class="num">0.986</td><td class="num">0.972</td><td class="num">0.956</td><td class="num">0.987</td><td class="num">0.988</td></tr>
+    <tr class="hl"><td>條件</td><td>Branching Flows</td><td class="num">0.976</td><td class="num">0.942</td><td class="num">0.917</td><td class="num">0.978</td><td class="num">0.981</td></tr>
+    <tr><td>條件</td><td>Edit Flows</td><td class="num">0.931</td><td class="num">0.885</td><td class="num">0.869</td><td class="num">0.968</td><td class="num">0.886</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>論文對補全與抗體任務的措辭是接近 oracle：Branching Flows 的訓練動態與分布匹配程度，與被給定真實長度的模型相近（§4.1、§4.2、§7），不是勝過所有基線。</p>
+    <h3>蛋白質骨架</h3>
+    <p>微調 ChainStorm 後，無條件抽 20 個 monomer 與 20 個 dimer，丟掉斷鏈的樣本（1 個 monomer、5 個 dimer）與過短的樣本（最長鏈少於 25 個殘基：5 個 monomer、1 個 dimer），以 pseudoMSA refolding（ProteinMPNN 100 條序列、Boltz2）評估 scTM；論文沒有報告剩餘數，若兩類丟棄不重疊，至多剩 14 + 14 個 <span class="tag">本頁推導</span>，且沒有基線。BranchSegment 以 9IQP（奈米抗體與 RBD 的複合物）為例只遮住 CDR3，結合與未結合狀態各抽 20 個，CDR3 長度分別為 7–29 與 7–40；結合狀態的 20 個樣本中有 15 個與 RBD 側鏈沒有原子衝突。論文明言這部分不做定量評估（§4.3.1）。微調在單張 RTX 6000 Ada 上花 3 天（§7、F.4.1）。</p>
+    <h3>La Proteina 微調</h3>
+  </div>
+  <div class="tscroll" tabindex="0" role="region" aria-label="La Proteina 結果（可橫向捲動）"><table>
+    <caption>Table 2：La Proteina 微調（N = 500；± 為 two-sigma Wald 區間）</caption>
+    <thead><tr><th>模型（LD3, MPNN1）</th><th class="num">Designability</th><th class="num">Co-designability</th><th class="num">Div. str</th><th class="num">Div. str+seq</th></tr></thead><tbody>
+    <tr class="hl"><td>Branching Flows</td><td class="num">0.990 ± 0.009</td><td class="num">0.966 ± 0.016</td><td class="num">128</td><td class="num">215</td></tr>
+    <tr><td>La Proteina</td><td class="num">0.972 ± 0.015</td><td class="num">0.952 ± 0.019</td><td class="num">110</td><td class="num">173</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>以 $2\sqrt{\hat p(1-\hat p)/500}$ 重算，得 0.0089、0.0148、0.0162、0.0191，與表一致 <span class="tag">本頁推導</span>。能否由 Table 2 斷定 Branching Flows 的 designability 較高？不能：論文沒有做顯著性檢定；two-sigma 區間是否重疊本身不能推出顯著或不顯著；基線的長度一一配對到 Branching Flows 的樣本（G.1.4），兩組樣本是配對的，獨立兩比例檢定不適用；而且 base 過程由 ODE 換成 OU。本頁只寫：論文未檢定，不能由表下結論。</p>
+  </div>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">QM9 無條件 JSDm 中 BF Default、Multimodal FM*、TDJ 各是多少？能否由 Table 2 斷定 BF 的 designability 較高？</p>
+      <p class="a">Fig. 5（800k）：BF Default 0.080、Multimodal FM*（給真實長度）0.063、TDJ 0.120；400k 時 Default 0.112 對 Multimodal FM 0.071（Fig. 13）。Table 2：0.990 ± 0.009 對 0.972 ± 0.015；論文未做檢定，區間重疊不能推出顯著或不顯著，且兩組樣本長度一一配對（G.1.4），不能下結論。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S10 =========================================================== -->
+<section class="ch" id="design" data-toc="10" data-tt="設計與實作">
+  <div class="ch-num">10 · 設計與實作</div>
+  <h2>設計空間、實作設定與常見錯誤</h2>
+  <div class="prose">
+    <p>§6 把 Branching Flows 的設計選擇分成三類。第一類由任務結構決定：樣本是有序序列時，樹必須是平面樹（只合併相鄰元素）；用置換等變模型處理集合時則沒有這個限制；要直接控制蛋白質的鏈數時，訓練中禁止合併不同鏈的元素。第二類不由任務決定，但通常有可預期的好處：連續任務的錨點取平均，建樹時優先合併空間上接近的元素，兩者都降低平均漂移。第三類完全不由問題結構決定，例如 hazard 分布（多數情形應避免集中在 $t=1$ 附近的分裂），以及涉及計算量的選擇：增加 $X_0$ 長度、增加刪除量或改用純刪除模型，都會使 $X_t$ 變長，而 transformer 的訓練計算量隨長度平方增加。</p>
+    <p>為何要避免 $t\to1$ 附近的分裂？分裂後兩個複本要在剩下的時間內走到各自的錨點，分裂越晚，需要的流速越大（§6、F.1.1）。La Proteina 因此把分裂 hazard Beta(1, 2) 縮放到 [0, 0.95]（G.1.2）；QM9 重排氫原子的順序，使序列中相鄰的原子在空間上也相近（F.1.1）。離散狀態的內部錨點是 mask token（A.4）。QM9 即使在 $\ell_0=1$ 時，仍加入平均為 $x_1$ 長度 20% 的待刪除複本（F.1.2）；這是設計選擇，作者以推測語氣寫「what we think will provide a better learning target」（A.2），而消融未顯示它是必要的（Fig. 13）。</p>
+  </div>
+  <div class="tscroll" tabindex="0" role="region" aria-label="QM9 消融（可橫向捲動）"><table>
+    <caption>Fig. 13：QM9 的變體與消融（400k 步）。「Deletions: 2x」是把 padding 由 20% 增為 100%，不是刪除量兩倍。</caption>
+    <thead><tr><th>變體</th><th class="num">JSDm ↓</th><th class="num">#Atoms</th></tr></thead><tbody>
+    <tr><td>Multimodal FM（固定長度）</td><td class="num">0.071</td><td class="num">0.992</td></tr>
+    <tr class="hl"><td>BF Default</td><td class="num">0.112</td><td class="num">0.973</td></tr>
+    <tr><td>Process: Brownian Motion</td><td class="num">0.111</td><td class="num">0.987</td></tr>
+    <tr><td>Deletions: 2x</td><td class="num">0.102</td><td class="num">0.980</td></tr>
+    <tr><td>Deletions: None</td><td class="num">0.100</td><td class="num">0.934</td></tr>
+    <tr><td>Deletions: Deletion only</td><td class="num">0.084</td><td class="num">0.971</td></tr>
+    <tr><td>X0 length: 1+Poisson(17)</td><td class="num">0.081</td><td class="num">0.983</td></tr>
+    <tr><td>Trees: Proximity-weighted</td><td class="num">0.089</td><td class="num">0.994</td></tr>
+    <tr><td>Trees: Rich-get-richer</td><td class="num">0.110</td><td class="num">0.969</td></tr>
+    <tr><td>Anchor: Random child</td><td class="num">0.116</td><td class="num">0.950</td></tr>
+    <tr><td>Anchor: Discrete random child</td><td class="num">0.113</td><td class="num">0.972</td></tr>
+    <tr><td>Branching Hazard: Uniform</td><td class="num">0.126</td><td class="num">0.959</td></tr>
+    <tr><td>Ordering: Hierarchical</td><td class="num">0.162</td><td class="num">0.947</td></tr>
+    <tr><td>Ordering: Random</td><td class="num">0.193</td><td class="num">0.834</td></tr>
+    <tr><td>Ordering: Equivariant</td><td class="num">0.134</td><td class="num">0.978</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <p>「Deletions: None」的 JSDm 0.100 低於 Default 的 0.112，但 #Atoms 0.934 也低於 0.973，結論不是單向的。</p>
+    <h3>實作設定</h3>
+  </div>
+  <div class="tscroll" tabindex="0" role="region" aria-label="實作設定（可橫向捲動）"><table class="stack">
+    <caption>四個實驗的設定（App. F–G）</caption>
+    <thead><tr><th>項目</th><th>QM9（F.1）</th><th>抗體（F.3）</th><th>ChainStorm（F.4）</th><th>La Proteina（G.1）</th></tr></thead><tbody>
+    <tr><td data-h="項目">連續 base（訓練）</td><td data-h="QM9">OU，θ<sub>OU</sub> = 5，變異數 10 → 0.001</td><td data-h="抗體">—</td><td data-h="ChainStorm">OU，均值回復 100，變異數 150 → 0；SO(3) 同參數</td><td data-h="La Proteina">Cα 同 ChainStorm；latent θ<sub>OU</sub> = 5、常數變異數 5</td></tr>
+    <tr><td data-h="項目">離散 base</td><td data-h="QM9">DFM，Beta(2,2)，ω<sub>u</sub> = 0.2</td><td data-h="抗體">DFM，Beta(1.5,1.5)、Beta(2,2)，ω<sub>u</sub> = 0.2</td><td data-h="ChainStorm">DFM，Beta(3.0,1.5)、Beta(2,2)，ω<sub>u</sub> = 0.2</td><td data-h="La Proteina">—</td></tr>
+    <tr><td data-h="項目">分裂 hazard</td><td data-h="QM9">Beta(1, 3/2)</td><td data-h="抗體">Beta(1, 2)</td><td data-h="ChainStorm">未另寫</td><td data-h="La Proteina">Beta(1, 2) 縮放到 [0, 0.95]</td></tr>
+    <tr><td data-h="項目">刪除 hazard</td><td data-h="QM9">U(0,1)</td><td data-h="抗體">U(0,1)</td><td data-h="ChainStorm">未另寫</td><td data-h="La Proteina">未另寫</td></tr>
+    <tr><td data-h="項目">待刪除元素</td><td data-h="QM9">Poisson，平均為 x₁ 長度的 20%</td><td data-h="抗體">d<sub>r</sub> = 1.2</td><td data-h="ChainStorm">d<sub>r</sub> = 1.2（Chain）／1.1（Segment）</td><td data-h="La Proteina">Poisson，平均 10%</td></tr>
+    <tr><td data-h="項目">x₀ 長度</td><td data-h="QM9">恆為 1</td><td data-h="抗體">均勻 110–140</td><td data-h="ChainStorm">每鏈 1+Poisson(20)（Chain）；每段 1（Segment）</td><td data-h="La Proteina">—</td></tr>
+    <tr><td data-h="項目">網路</td><td data-h="QM9">12 層 transformer，嵌入 384</td><td data-h="抗體">DiT 類，8 層，嵌入 768</td><td data-h="ChainStorm">IPA；分裂／刪除頭接最後三層</td><td data-h="La Proteina">LD3 160M；indel 頭 768 → 768 → 1</td></tr>
+    <tr><td data-h="項目">取樣步數</td><td data-h="QM9">1000（cosine）</td><td data-h="抗體">1000（等距）</td><td data-h="ChainStorm">400（cosine）</td><td data-h="La Proteina">500（cosine）</td></tr>
+    </tbody></table></div>
+  <div class="prose">
+    <h3>常見錯誤</h3>
+  </div>
+  <ol class="mistakes">
+    <li><b>把 base 的目標當成 $x_1$。</b>內部分支的目標是錨點：連續狀態為子孫加權平均，離散狀態為 mask token（§3.4、A.4）。</li>
+    <li><b>把 $w_i$ 數成子孫節點數。</b>應為子樹的葉數，否則 $w_i-1$ 不等於剩餘分裂數（第 4 節）。</li>
+    <li><b>以為待刪除元素只是為了縮短序列。</b>$\ell_0=1$ 時 QM9 預設仍加入平均 20% 的複本（F.1.2）；這是設計選擇，消融未顯示其必要（Fig. 13：None 的 JSDm 0.100 低於 Default 0.112，但 #Atoms 0.934 低於 0.973）。</li>
+    <li><b>讓分裂集中在 $t\to1$。</b>晚期分裂需要很大的流速；La Proteina 把 hazard 縮放到 [0, 0.95]（G.1.2），Ordering: Random 的 JSDm 為 0.193（Fig. 13）。</li>
+    <li><b>把 $G_t$ 餵給模型。</b>模型只吃 $X_t$（§3.4、App. E.3）。</li>
+    <li><b>長度為 1 時允許刪除。</b>會產生空序列；$n=1$ 時刪除機率須為 0（App. E.2）。</li>
+    <li><b>有序資料用非相鄰合併。</b>序列必須用平面樹；跨組或跨固定元素不可合併（§6、App. A、F.4）。</li>
+    <li><b>取樣時忽略 $\Delta t\cdot h\cdot R\gt1$ 的情形。</b>論文未說明處理方式；本頁 C3 截斷到 1 並記錄次數。</li>
+  </ol>
+  <details class="check">
+    <summary>檢查題</summary>
+    <div class="qa">
+      <p class="q">為何要避免 $t\to1$ 附近的分裂？內部分支的離散錨點是什麼？QM9 在 $\ell_0=1$ 時仍加入多少待刪除元素？</p>
+      <p class="a">晚期分裂需要很大流速（§6、F.1.1）；La Proteina 因此把 Beta(1, 2) 縮放到 [0, 0.95]（G.1.2）；離散內部錨點為 mask token（A.4）；QM9 加入平均為 $x_1$ 長度 20% 的複本（F.1.2），這是設計選擇，消融未顯示其必要（Fig. 13）。</p>
+    </div>
+  </details>
+</section>
+
+<!-- S11 =========================================================== -->
+<section class="ch" id="history" data-toc="11" data-tt="研究脈絡">
+  <div class="ch-num">11 · 研究脈絡</div>
+  <h2>研究脈絡（由 notes/timeline.json 提供）</h2>
+  <div class="prose">
+    <p>Branching Flows 的前身依序是：以條件路徑訓練的 flow matching，把它推廣到任意 Markov 過程的 Generator Matching，處理離散狀態的 Discrete Flow Matching，以及可變長度的前作（Transdimensional Jump Diffusion、Edit Flows、DrugFlow、OneFlow）。本文把 Auxiliary GM 推廣到任意過程，並以分裂與刪除處理變長。每張卡片連到對應的研究筆記。</p>
+  </div>
+  <div class="tl-ctl">
+    <div class="tl-chips" id="tl-chips" role="group" aria-label="依類別篩選"></div>
+    <div class="tl-nav"><button class="icon-btn" type="button" id="tl-prev" aria-label="往前捲動"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><button class="icon-btn" type="button" id="tl-next" aria-label="往後捲動"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></div>
+  </div>
+  <div class="rail" id="rail" tabindex="0" aria-label="研究發展時間線，可左右捲動"><div class="rail-track" id="rail-track"></div></div>
+</section>
+
+<!-- S12 =========================================================== -->
+<section class="ch" id="next" data-toc="12" data-tt="限制與延伸">
+  <div class="ch-num">12 · 限制與延伸</div>
+  <h2>限制與延伸閱讀</h2>
+  <div class="prose">
+    <p>作者只示範方法在多個領域可行，不做大規模基準比較，理由是基準表現往往更受領域特定的調整影響（§7）。Edit Flows 的比較是作者自行實作；蛋白質結果樣本少、沒有基線。設計空間（hazard、樹、錨點、$X_0$ 長度、刪除量、純刪除模型）尚待在其他領域系統地探索；增加 $X_0$ 長度或刪除量會使 $X_t$ 變長，transformer 的計算量隨長度平方增加（§6）。作者也指出，固定長度訓練的模型只需微調 3 天就能學會分裂與刪除，若這對其他模型也成立，預訓練成本高的大模型可以改用 Branching Flows（§7）。</p>
+    <h3>研究筆記（依閱讀順序）</h3>
+  </div>
+  <ol class="rl">
+    <li><div><a href="bf-lineage-overview.html">Branching Flows 的研究脈絡總覽：從 flow matching 到可變長度生成</a><span>總覽</span></div></li>
+    <li><div><a href="bf-flow-matching-to-generator-matching.html">從 flow matching 到 Generator Matching 與 Auxiliary Generator Matching</a><span>框架</span></div></li>
+    <li><div><a href="bf-discrete-flow-matching-ctmc.html">Discrete Flow Matching 與離散元素的 base process</a><span>離散狀態</span></div></li>
+    <li><div><a href="bf-variable-length-prior-work.html">可變長度生成的前作：Edit Flows、Transdimensional Jump Diffusion、DrugFlow</a><span>變長前作</span></div></li>
+    <li><div><a href="bf-forest-z-and-conditional-path.html">Branching Flows 的核心構造：森林 Z、錨點與條件路徑</a><span>本論文的構造</span></div></li>
+    <li><div><a href="bf-loss-and-design-space.html">Branching Flows 的損失、設計空間與實驗任務</a><span>損失與實驗</span></div></li>
+    <li><div><a href="flow-matching-velocity-target.html">Flow matching 的速度目標與 rectified flow 的大規模使用</a><span>站內既有筆記</span></div></li>
+    <li><div><a href="psi-ctmc-discrete-diffusion-samplers.html">連續時間離散擴散（CTMC）與其採樣器</a><span>站內既有筆記</span></div></li>
+    <li><div><a href="mdlm-masked-diffusion-objective.html">MDLM：遮罩式擴散的訓練目標</a><span>站內既有筆記</span></div></li>
+    <li><div><a href="discrete-diffusion-foundations-d3pm.html">離散擴散的基礎：D3PM、Diffusion-LM 與 DiffusionBERT</a><span>站內既有筆記</span></div></li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <p>Lukas Billera, Hedwig Nora Nordlinder, Jack Collier Ryder, Anton Oresten, Aron Stålmarck, Theodor Mosetti Björk, Ben Murrell. Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions. <a href="https://arxiv.org/abs/2511.09465">arXiv:2511.09465</a>.</p>
+  <p>本頁的方程式與數字取自論文 v4；標示「本頁推導」的內容為本頁自行推導，「本頁設定」為元件示範用的設定，皆非論文結論。互動元件的數值在瀏覽器中即時計算。</p>
+  <p id="selftest" class="mono"></p>
+</footer>
+
+<nav id="pm-bar" aria-label="Paper Master">
+  <a href="../index.html">← Paper Master</a>
+  <a href="index.html">教學與筆記</a>
+</nav>
+
+<script type="application/json" id="timeline-data">[{"year": 2022, "title": "Flow Matching for Generative Modeling", "authors_short": "Lipman et al.", "arxiv": "2210.02747", "role": "連續時間生成模型的條件路徑訓練，本論文的出發點", "source": "2511.09465 reference list (title); 另見 flow-matching-velocity-target 筆記"}, {"year": 2023, "title": "Improving and generalizing flow-based generative models with minibatch optimal transport", "authors_short": "Tong et al.", "arxiv": "2302.00482", "role": "以耦合的 X0、X1 聯合取樣控制條件路徑，作為 Z 用途的例子", "source": "2511.09465 section 3"}, {"year": 2023, "title": "Trans-Dimensional Generative Modeling via Jump Diffusion Models", "authors_short": "Campbell et al.", "arxiv": "2305.16261", "role": "連續值、元素數可變的 jump diffusion；插入分布無簡單形式", "source": "2511.09465 section 5.2"}, {"year": 2024, "title": "Simple and Effective Masked Diffusion Language Models", "authors_short": "Sahoo et al.", "arxiv": "2406.07524", "role": "離散字元層級 diffusion 的比較對象", "source": "2511.09465 section 6"}, {"year": 2024, "title": "Discrete Flow Matching", "authors_short": "Gat et al.", "arxiv": "2407.15595", "role": "離散狀態的 base process（equation 10）", "source": "2511.09465 section 3.3"}, {"year": 2024, "title": "Generator Matching: Generative modeling with arbitrary Markov processes", "authors_short": "Holderrieth et al.", "arxiv": "2410.20587", "role": "本論文的形式化框架", "source": "2511.09465 section 2.1"}, {"year": 2024, "title": "Flow Matching Guide and Code", "authors_short": "Lipman et al.", "arxiv": "2412.06264", "role": "與 Generator Matching 並列的框架參考", "source": "2511.09465 section 2.1"}, {"year": 2025, "title": "Edit Flows: Flow Matching with Edit Operations", "authors_short": "Havasi et al.", "arxiv": "2506.09018", "role": "離散可變長度序列；對時間相依潛在過程邊際化", "source": "2511.09465 section 5.1"}, {"year": 2025, "title": "Multi-domain Distribution Learning for De Novo Drug Design", "authors_short": "Schneuing et al.", "arxiv": "2508.17815", "role": "DrugFlow：只有刪除的虛擬原子作法", "source": "2511.09465 section 5.3"}, {"year": 2025, "title": "OneFlow: Concurrent Mixed-Modal and Interleaved Generation with Edit Flows", "authors_short": "Nguyen et al.", "arxiv": "2510.03506", "role": "以 Edit Flows 交錯生成影像與文字", "source": "2511.09465 section 5.1"}, {"year": 2025, "title": "Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions", "authors_short": "Billera et al.", "arxiv": "2511.09465", "role": "以分支與刪除處理可變長度，涵蓋離散、連續與流形", "source": "本論文"}]</script>
+<script>
+(()=>{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const NS='http://www.w3.org/2000/svg';
+const MQ=matchMedia('(prefers-reduced-motion: reduce)');let RM=MQ.matches;
+function el(tag,a,p){const e=document.createElementNS(NS,tag);if(a)for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function tx(p,x,y,s,a){const t=el('text',Object.assign({x,y},a||{}),p);t.textContent=s;return t}
+const lin=(d0,d1,r0,r1)=>v=>r0+(v-d0)/(d1-d0)*(r1-r0);
+function lp(pts){let s='';for(let i=0;i<pts.length;i++)s+=(i?'L':'M')+pts[i][0].toFixed(1)+' '+pts[i][1].toFixed(1);return s}
+function widthOf(box,min,max){return Math.max(min,Math.min(max,Math.floor(box.clientWidth||max)))}
+function size(svg,W,H){svg.textContent='';svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H)}
+function frame(svg,o){
+  if(o.xl){o.H+=14;o.m={...o.m,b:o.m.b+14}}
+  size(svg,o.W,o.H);
+  const m=o.m,x0=m.l,x1=o.W-m.r,y0=o.H-m.b,y1=m.t;
+  const X=lin(o.x[0],o.x[1],x0,x1),Y=lin(o.y[0],o.y[1],y0,y1);
+  const g=el('g',null,svg);
+  (o.yt||[]).forEach(v=>{const yy=Y(v);el('line',{x1:x0,x2:x1,y1:yy,y2:yy,class:'grid'},g);tx(g,x0-8,yy+4,o.yf?o.yf(v):String(v),{class:'tk','text-anchor':'end'})});
+  (o.xt||[]).forEach(v=>{const xx=X(v);el('line',{x1:xx,x2:xx,y1:y0,y2:y0+4,class:'axl'},g);tx(g,xx,y0+18,o.xf?o.xf(v):String(v),{class:'tk','text-anchor':'middle'})});
+  el('line',{x1:x0,x2:x1,y1:y0,y2:y0,class:'axl'},g);
+  if(o.xl)tx(g,(x0+x1)/2,o.H-4,o.xl,{class:'al','text-anchor':'middle'});
+  return {X,Y,g,x0,x1,y0,y1};
+}
+const live={};function announce(id,s){const n=$('#'+id+'-live')||$('#'+id);if(!n)return;clearTimeout(live[id]);live[id]=setTimeout(()=>{n.textContent=s},500)}
+const fx=(v,d)=>Number.isFinite(v)?v.toFixed(d):'—';
+const niceTicks=(max,n=4)=>{const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw||1))),st=[1,2,2.5,5,10].map(k=>k*p).find(k=>k>=raw)||p;const out=[];for(let v=0;v<=max+1e-9;v+=st)out.push(+v.toFixed(6));return out};
+function segInit(box,attr,cb){$$('button',box).forEach(b=>b.addEventListener('click',()=>{$$('button',box).forEach(c=>c.setAttribute('aria-pressed',String(c===b)));cb(b.dataset[attr])}))}
+function segSet(box,attr,val){$$('button',box).forEach(c=>c.setAttribute('aria-pressed',String(c.dataset[attr]===String(val))))}
+const SUB='₀₁₂₃₄₅₆₇₈₉',SUP='⁰¹²³⁴⁵⁶⁷⁸⁹';const sub=n=>String(n).split('').map(d=>SUB[d]||d).join(''),sup=n=>String(n).split('').map(d=>SUP[d]||d).join('');
+
+/* ---------- math core: verify/core.js, copied verbatim ---------- */
+// Math core for the branching-flows tutorial. The page copies these functions verbatim (design.md §5.4).
+'use strict';
+function mulberry32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const hashSeed=s=>Math.imul(s,2654435761)>>>0;   // decorrelated seeds for averages / noise floor
+function gauss(r){const u1=r(),u2=r();return Math.sqrt(-2*Math.log(1-u1))*Math.cos(2*Math.PI*u2)}
+
+// Beta(1,b) rescaled to [0,c]. F = 1-(1-t/c)^b, S = (1-t/c)^b, h = b/(c-t).
+function hazard(b,c=1){return{b,c,
+  F:t=>1-Math.pow(Math.max(0,1-t/c),b),          // max(0,.) guards t>c (negative base, non-integer b -> NaN)
+  S:t=>Math.pow(Math.max(0,1-t/c),b),
+  h:t=>t>=c?Infinity:b/(c-t),
+  next:(t,R,U)=>c-(c-t)*Math.pow(1-U,1/(b*R)),   // Thm B.1.3 / Cor B.1.4 with F^{-1}(u)=c(1-(1-u)^{1/b})
+  cond:(t,U)=>c-(c-t)*Math.pow(1-U,1/b)}}        // one event time conditioned on T>t
+
+/* ---------- C1 ---------- */
+function c1Stats(b,c,R,t){const H=hazard(b,c),k=b*R;
+  return{h:H.h(t),S:H.S(t),meanV:t+(c-t)/(k+1),medV:c-(c-t)*Math.pow(.5,1/k),
+    pdf:y=>y<t||y>=c?0:k/(c-t)*Math.pow((c-y)/(c-t),k-1)}}
+function c1MC(b,c,R,t,seed,N=2000){const H=hazard(b,c),r=mulberry32(seed),q=new Float64Array(N),m=new Float64Array(N);
+  for(let i=0;i<N;i++)q[i]=H.next(t,R,r());
+  for(let i=0;i<N;i++){let v=Infinity;for(let j=0;j<R;j++)v=Math.min(v,H.cond(t,r()));m[i]=v}
+  return{q,m}}
+
+/* ---------- C2 ---------- */
+const X1=[-1.4,-0.4,0.6,1.5];
+const LEAVES=[{v:-1.4,del:false},{v:-0.4,del:true},{v:-0.4,del:false},{v:0.6,del:false},{v:1.5,del:false}]; // x1+(2)ø copies x1(2)
+const GRID=200;
+function leafNodes(){return LEAVES.map((L,i)=>({label:String(i+1),lo:i,hi:i,w:1,a:L.v,del:L.del,left:null,right:null}))}
+function merge(A,B,label,anchorMode,r){const w=A.w+B.w;
+  const a=anchorMode==='mean'?(A.w*A.a+B.w*B.a)/w:(r()<A.w/w?A.a:B.a);
+  return{label,lo:A.lo,hi:B.hi,w,a,del:false,left:A,right:B}}
+function buildForest(policy,L0,anchorMode,r){const lv=leafNodes();
+  if(policy==='fig2'){const n6=merge(lv[0],lv[1],'6',anchorMode,r),n7=merge(lv[3],lv[4],'7',anchorMode,r),n8=merge(lv[2],n7,'8',anchorMode,r);return[n6,n8]}
+  const list=lv.slice();let lab=6;
+  while(list.length>L0){const m=list.length;let i=0;
+    if(policy==='uniform')i=Math.floor(r()*(m-1));
+    else if(policy==='rich'){let tot=0;for(let j=0;j<m-1;j++)tot+=list[j].w+list[j+1].w;let u=r()*tot;for(i=0;i<m-2;i++){u-=list[i].w+list[i+1].w;if(u<0)break}}
+    else{let best=Infinity;for(let j=0;j<m-1;j++){const d=Math.abs(list[j].a-list[j+1].a);if(d<best-1e-9){best=d;i=j}}} // proximity: first minimum
+    list.splice(i,2,merge(list[i],list[i+1],String(lab++),anchorMode,r))}
+  return list}
+// Forest layout shared by the S4 forest figure and the C2 minimap (design.md 4.5).
+// x: leaves evenly spaced by planar order; internal node x = midpoint of its two children.
+// y: by height (leaf = 0, parent = 1 + max child height); leaves on the bottom line, tallest root on the top line.
+function forestLayout(roots,W,H,pad={l:24,r:24,t:36,b:40}){const nodes=[],edges=[],stems=[];
+  const nLeaves=roots.reduce((m,n)=>Math.max(m,n.hi+1),0);
+  const ht=n=>n.left?1+Math.max(ht(n.left),ht(n.right)):0,maxH=Math.max(1,...roots.map(ht));
+  const xLeaf=i=>pad.l+(i+0.5)*(W-pad.l-pad.r)/nLeaves,yOf=h=>H-pad.b-h*(H-pad.t-pad.b)/maxH;
+  function place(n,tree,path,depth){let x;
+    if(n.left){const L=place(n.left,tree,path+'↑',depth+1),R=place(n.right,tree,path+'↓',depth+1);x=(L.x+R.x)/2;
+      const me={node:n,tree,path,depth,x,y:yOf(ht(n))};edges.push({parent:me,child:L},{parent:me,child:R});nodes.push(me);return me}
+    const me={node:n,tree,path,depth,x:xLeaf(n.lo),y:yOf(0)};nodes.push(me);return me}
+  roots.forEach((r,k)=>{const me=place(r,k+1,'',0);stems.push({root:me,tree:k+1,x:me.x,y0:pad.t-24,y1:me.y})});
+  return{nodes,edges,stems,W,H}}
+function c2Sample(o){ // o={seed,policy,L0,anchorMode,b,sigma}
+  const r=mulberry32(o.seed),H=hazard(o.b,1),x0=[];for(let k=0;k<o.L0;k++)x0.push(gauss(r));
+  const roots=buildForest(o.policy,o.L0,o.anchorMode,r),segs=[],events=[];
+  const step=(tau,x,u,a)=>{const m=x+(u-tau)/(1-tau)*(a-x),v=o.sigma*o.sigma*(u-tau)*(1-u)/(1-tau);return m+Math.sqrt(Math.max(0,v))*gauss(r)};
+  function branch(node,tree,path,s,xs){let V,type;
+    if(node.left){V=H.next(s,node.w-1,r());type='split'}
+    else if(node.del){V=1-(1-s)*(1-r());type='del'}   // U(0,1) deletion hazard, R=1 (Remark B.2.1)
+    else{V=1;type='leaf'}
+    const pts=[[s,xs]];let tau=s,x=xs;
+    for(let j=Math.floor(s*GRID)+1;j<GRID;j++){const u=j/GRID;if(u<=s)continue;if(u>=V)break;x=step(tau,x,u,node.a);tau=u;pts.push([u,x])}
+    if(type==='leaf')pts.push([1,node.a]);else{x=step(tau,x,V,node.a);pts.push([V,x])}
+    segs.push({node,tree,path,t0:s,t1:V,type,pts});
+    if(type!=='leaf')events.push({type,label:node.label,t:V,x});
+    if(type==='split'){branch(node.left,tree,path+'↑',V,x);branch(node.right,tree,path+'↓',V,x)}}
+  roots.forEach((n,k)=>branch(n,k+1,'',0,x0[k]));
+  return{x0,roots,segs,events}}
+function c2State(sm,t){ // elements alive at grid time t, planar order
+  const out=[];for(const s of sm.segs){const alive=(s.t0<=t&&t<s.t1)||(t===1&&s.type==='leaf');if(!alive)continue;
+    let p=s.pts[0];for(const q of s.pts)if(Math.abs(q[0]-t)<1e-12){p=q;break}
+    out.push({x:p[1],lo:s.node.lo,g:`(${s.tree}, <${s.path}>)`,R:s.node.left?s.node.w-1:0,rho:s.node.del?1:0,a:s.node.a,label:s.node.label})}
+  return out.sort((u,v)=>u.lo-v.lo)}
+
+/* ---------- C3 ---------- */
+const NMAX=60,LOGFACT=new Float64Array(NMAX+1);for(let n=1;n<=NMAX;n++)LOGFACT[n]=LOGFACT[n-1]+Math.log(n);
+function prior(o){const p=new Float64Array(NMAX+1); // o={kind:'poisson',lam} | {kind:'two',n1,n2,pi}
+  if(o.kind==='poisson'){for(let n=0;n<=NMAX;n++)p[n]=Math.exp(-o.lam+n*Math.log(o.lam)-LOGFACT[n])}
+  else{p[o.n1]+=1-o.pi;p[o.n2]+=o.pi}               // n1=n2 merges into one atom; order of n1,n2 irrelevant
+  let z=0;for(let n=0;n<=NMAX;n++)z+=p[n];for(let n=0;n<=NMAX;n++)p[n]/=z;   // renormalise truncated Poisson
+  return p}
+function posterior(p,b,t,k){const S=Math.pow(1-t,b),F=1-S,lF=F>0?Math.log(F):-Infinity,lS=Math.log(S),lw=new Float64Array(NMAX+1).fill(-Infinity);let m=-Infinity;
+  for(let n=k;n<=NMAX;n++){if(!(p[n]>0))continue;const tk=k>0?k*lF:0,tn=n>k?(n-k)*lS:0;const v=Math.log(p[n])+LOGFACT[n]-LOGFACT[k]-LOGFACT[n-k]+tk+tn;if(v>-Infinity){lw[n]=v;if(v>m)m=v}}
+  const w=new Float64Array(NMAX+1);if(m===-Infinity)return{w,R:NaN,marg:0};
+  let z=0;for(let n=k;n<=NMAX;n++)if(lw[n]>-Infinity){w[n]=Math.exp(lw[n]-m);z+=w[n]}
+  let mu=0;for(let n=k;n<=NMAX;n++){w[n]/=z;mu+=w[n]*n}
+  return{w,R:mu-k,marg:Math.exp(m)*z}}
+function cosGrid(N){return Float64Array.from({length:N+1},(_,j)=>1-(Math.cos(Math.PI*j/N)+1)/2)}
+function c3Euler(p,b,seed,runs=2000,N=1000){const tg=cosGrid(N),RT=[];
+  for(let j=0;j<N;j++){const row=new Float64Array(NMAX+1);for(let k=0;k<=NMAX;k++){const q=posterior(p,b,tg[j],k);row[k]=q.marg>0?q.R:0}RT.push(row)} // full 0..NMAX: x never indexes out of range
+  const r=mulberry32(seed),fin=new Int32Array(runs);let clipped=0;
+  for(let i=0;i<runs;i++){let x=0;for(let j=0;j<N;j++){const dt=tg[j+1]-tg[j],raw=dt*b/(1-tg[j])*RT[j][x];if(raw>1)clipped++;if(r()<Math.min(1,raw))x++}fin[i]=x}
+  const cnt=new Float64Array(NMAX+1);fin.forEach(x=>cnt[x]++);let tv=0,mean=0;for(let n=0;n<=NMAX;n++){tv+=Math.abs(cnt[n]/runs-p[n]);mean+=n*cnt[n]/runs}
+  return{fin,cnt,tv:tv/2,mean,clipped}}
+function priorTV(p,seed,runs=2000){ // noise floor: TV of `runs` direct draws from p (inverse CDF), independent stream
+  const r=mulberry32(hashSeed(seed)),cnt=new Float64Array(NMAX+1);
+  for(let i=0;i<runs;i++){let u=r(),n=0;while(n<NMAX&&(u-=p[n])>=0)n++;cnt[n]++}
+  let tv=0;for(let n=0;n<=NMAX;n++)tv+=Math.abs(cnt[n]/runs-p[n]);return tv/2}
+function c2MeanSplits(o,t,K=200){let n=0;for(let s=1;s<=K;s++)n+=c2Sample({...o,seed:hashSeed(s),sigma:0}).events.filter(e=>e.type==='split'&&e.t<=t).length;return n/K}
+function bregLoss(w,k,bb){let L=0;for(let n=k;n<=NMAX;n++)if(w[n]>0)L+=w[n]*(bb-(n-k)*Math.log(bb));return L}
+
+
+/* ---------- shared: forest drawing (S4 figure and C2 minimap) ---------- */
+const leafX1=lo=>lo<1?lo+1:lo;   // leaf index -> x1 index (leaf 2, index 1, is the deleted copy)
+function drawForest(svg,roots,W,H,o){
+  size(svg,W,H);const lay=forestLayout(roots,W,H,o.pad),small=W<480,r=o.r||11,g=el('g',null,svg),parts={edges:new Map(),stems:new Map(),nodes:new Map(),lay};
+  lay.stems.forEach(s=>{const ln=el('line',{x1:s.x,x2:s.x,y1:s.y0,y2:s.y1-r,class:'edge'},g);parts.stems.set(s.root.node,ln);
+    tx(g,s.x+6,s.y0+8,'x₀⁽'+sup(s.tree)+'⁾',{class:'wl'})});
+  lay.edges.forEach(e=>{const ln=el('line',{x1:e.parent.x,y1:e.parent.y,x2:e.child.x,y2:e.child.y,class:'edge'},g);parts.edges.set(e.child.node,ln)});
+  lay.nodes.forEach(n=>{const nd=n.node,leaf=!nd.left;const gg=el('g',leaf&&o.interactive?{class:'leaf',tabindex:'-1',role:'button','data-lo':nd.lo,'aria-label':`葉 ${nd.label}${nd.del?'，待刪除元素':''}`}:null,g);
+    const c=el('circle',{cx:n.x,cy:n.y,r,class:'node'},gg);parts.nodes.set(nd,c);
+    tx(gg,n.x,n.y+4,nd.label,{class:'nl','text-anchor':'middle'});
+    if(!leaf&&!small&&!o.noW)tx(gg,n.x+r+4,n.y+4,'w='+nd.w,{class:'wl'});
+    if(leaf&&!o.noLeafLab){const lab=nd.del?'ø':(small?String(leafX1(nd.lo)):'x₁⁺⁽'+sup(nd.lo+1)+'⁾');tx(gg,n.x,n.y+r+16,lab,{class:'wl','text-anchor':'middle'})}
+    if(nd.del){const d=r*.75;el('path',{d:`M${n.x+r} ${n.y-r}l${d} ${-d}M${n.x+r+d} ${n.y-r}l${-d} ${-d}`,stroke:'var(--accent)','stroke-width':2},gg)}});
+  return parts}
+function pathTo(roots,lo){for(const r0 of roots){const out=[];let n=r0;if(lo<n.lo||lo>n.hi)continue;while(n){out.push(n);if(!n.left)break;n=lo<=n.left.hi?n.left:n.right}return out}return[]}
+
+/* ---------- S4 forest figure ---------- */
+const f2={roots:buildForest('fig2',2,'mean',null),sel:null,parts:null,focus:0};
+function renderForest(){const box=$('#f2-fig'),W=widthOf(box,300,720);f2.parts=drawForest($('svg',box),f2.roots,W,260,{interactive:true});
+  const leaves=$$('.leaf',box);leaves.forEach((L,i)=>{L.setAttribute('tabindex',i===f2.focus?'0':'-1');
+    L.addEventListener('click',()=>{f2.focus=i;selectLeaf(+L.dataset.lo)});
+    L.addEventListener('keydown',e=>{let j=i;if(e.key==='ArrowRight'||e.key==='ArrowDown')j=Math.min(leaves.length-1,i+1);else if(e.key==='ArrowLeft'||e.key==='ArrowUp')j=Math.max(0,i-1);else if(e.key==='Enter'||e.key===' '){selectLeaf(+L.dataset.lo);e.preventDefault();return}else return;
+      e.preventDefault();leaves[i].setAttribute('tabindex','-1');leaves[j].setAttribute('tabindex','0');leaves[j].focus();f2.focus=j})});
+  if(f2.sel!==null)selectLeaf(f2.sel,true)}
+function selectLeaf(lo,quiet){f2.sel=lo;const P=f2.parts,path=pathTo(f2.roots,lo);
+  P.edges.forEach(l=>l.classList.remove('on'));P.stems.forEach(l=>l.classList.remove('on'));P.nodes.forEach(c=>c.classList.remove('on'));
+  path.forEach((n,i)=>{P.nodes.get(n).classList.add('on');if(i===0)P.stems.get(n).classList.add('on');else P.edges.get(n).classList.add('on')});
+  const leaf=path[path.length-1],steps=path.slice(0,-1).map(n=>`節點 ${n.label}（w = ${n.w}，剩 ${n.w-1} 次分裂）`).join(' → ');
+  const s=`<b>葉 ${leaf.label}</b>：${steps} → 葉 ${leaf.label}；${leaf.del?'deleted（待刪除元素，值複製 x₁⁽²⁾ = −0.4），在最後一段分支上以 h<sub>del</sub> 被刪除':'surviving，對應 x₁⁽'+sup(leafX1(leaf.lo))+'⁾ = '+leaf.a.toFixed(1).replace('-','−')}。`;
+  $('#f2-info').innerHTML=s}
+
+/* ---------- C1 ---------- */
+const HZ={u:{b:1,c:1,name:'U(0,1)'},b15:{b:1.5,c:1,name:'Beta(1, 3/2)'},b2:{b:2,c:1,name:'Beta(1, 2)'},lp:{b:2,c:.95,name:'Beta(1, 2) [0, 0.95]'}};
+const c1={hz:'b15',R:3,t:.5,seed:1,mc:null,key:''};
+function initC1(){const seg=$('#c1-hz');for(const k in HZ)seg.insertAdjacentHTML('beforeend',`<button type="button" data-h="${k}" aria-pressed="${k===c1.hz}">${HZ[k].name}</button>`);
+  segInit(seg,'h',v=>{c1.hz=v;renderC1()});
+  const R=$('#c1-R'),T=$('#c1-t');
+  R.addEventListener('input',()=>{c1.R=+R.value;renderC1()});T.addEventListener('input',()=>{c1.t=+T.value;renderC1()});
+  $('#c1-re').addEventListener('click',()=>{c1.seed++;renderC1()});renderC1()}
+function renderC1(){const H=HZ[c1.hz],hz=hazard(H.b,H.c),st=c1Stats(H.b,H.c,c1.R,c1.t),key=[c1.hz,c1.R,c1.t,c1.seed].join();
+  if(key!==c1.key){c1.mc=c1MC(H.b,H.c,c1.R,c1.t,c1.seed);c1.key=key}
+  $('#c1-Ro').textContent=c1.R;$('#c1-to').textContent=c1.t.toFixed(2);
+  $('#c1-R').setAttribute('aria-valuetext',`R = ${c1.R}`);$('#c1-t').setAttribute('aria-valuetext',`t = ${c1.t.toFixed(2)}`);
+  const xt=[0,.25,.5,.75,1],xf=v=>String(v);
+  // S and F
+  let box=$('#c1-sf'),W=widthOf(box,260,460),f=frame($('svg',box),{W,H:160,m:{l:36,r:40,t:10,b:28},x:[0,1],y:[0,1],xt,xf,yt:[0,.5,1]});
+  const ts=Array.from({length:201},(_,i)=>i/200);
+  el('path',{d:lp(ts.map(t=>[f.X(t),f.Y(hz.S(t))])),class:'par'},f.g);el('path',{d:lp(ts.map(t=>[f.X(t),f.Y(hz.F(t))])),class:'perp dash'},f.g);
+  tx(f.g,f.X(1)+4,f.Y(hz.F(1))+4,'F(t)',{class:'labm'});tx(f.g,f.X(1)+4,f.Y(0)-6,'S(t)',{class:'labm'});
+  const mark=g=>{el('line',{x1:f.X(c1.t),x2:f.X(c1.t),y1:f.y1,y2:f.y0,class:'cur'},g);if(H.c<1){el('line',{x1:f.X(H.c),x2:f.X(H.c),y1:f.y1,y2:f.y0,class:'ref'},g)}};
+  mark(f.g);el('circle',{cx:f.X(c1.t),cy:f.Y(hz.S(c1.t)),r:4,class:'acc-f'},f.g);
+  // h
+  box=$('#c1-h');W=widthOf(box,260,460);f=frame($('svg',box),{W,H:160,m:{l:36,r:40,t:10,b:28},x:[0,1],y:[0,20],xt,xf,yt:[0,5,10,15,20]});
+  const hp=[];for(const t of ts){const v=hz.h(t);if(!Number.isFinite(v)||v>20){hp.push([f.X(t),f.Y(20)]);break}hp.push([f.X(t),f.Y(v)])}
+  el('path',{d:lp(hp),class:'acc'},f.g);mark(f.g);
+  tx(f.g,f.X(H.c)-4,f.Y(20)+14,'→ ∞（t → c）',{class:'al','text-anchor':'end'});
+  if(H.c<1)tx(f.g,f.X(H.c)+4,f.Y(10),'支撐終點',{class:'al'});
+  el('circle',{cx:f.X(c1.t),cy:f.Y(Math.min(20,st.h)),r:4,class:'acc-f'},f.g);
+  // V_t histogram
+  box=$('#c1-v');W=widthOf(box,260,480);const NB=40,lo=c1.t,hi=H.c,bw=(hi-lo)/NB,N=c1.mc.q.length;
+  const hq=new Float64Array(NB),hm=new Float64Array(NB);
+  c1.mc.q.forEach(v=>{hq[Math.min(NB-1,Math.max(0,Math.floor((v-lo)/bw)))]++});c1.mc.m.forEach(v=>{hm[Math.min(NB-1,Math.max(0,Math.floor((v-lo)/bw)))]++});
+  for(let i=0;i<NB;i++){hq[i]/=N*bw;hm[i]/=N*bw}
+  const ymax=1.1*Math.max(st.pdf(lo),...hq,...hm);
+  const vt=[lo,(lo+hi)/2,hi];
+  f=frame($('svg',box),{W,H:260,m:{l:44,r:14,t:10,b:30},x:[lo,hi],y:[0,ymax],xt:vt,xf:v=>v.toFixed(2),yt:niceTicks(ymax,4),yf:v=>String(+v.toFixed(2)),xl:'V'});
+  for(let i=0;i<NB;i++){const x=f.X(lo+i*bw),w=f.X(lo+(i+1)*bw)-x;el('rect',{x:x+.5,y:f.Y(hq[i]),width:Math.max(0,w-1),height:f.y0-f.Y(hq[i]),class:'barq'},f.g)}
+  const sp=[[f.X(lo),f.y0]];for(let i=0;i<NB;i++){sp.push([f.X(lo+i*bw),f.Y(hm[i])],[f.X(lo+(i+1)*bw),f.Y(hm[i])])}sp.push([f.X(hi),f.y0]);el('path',{d:lp(sp),class:'stepl'},f.g);
+  const dp=[];for(let i=0;i<=200;i++){const y=lo+(hi-lo)*i/200*.999;dp.push([f.X(y),f.Y(st.pdf(y))])}el('path',{d:lp(dp),class:'acc'},f.g);
+  el('line',{x1:f.X(st.meanV),x2:f.X(st.meanV),y1:f.y1,y2:f.y0,class:'cur'},f.g);tx(f.g,f.X(st.meanV)+4,f.y1+12,'E[V]',{class:'al'});
+  const mq=c1.mc.q.reduce((a,b)=>a+b,0)/N,mm=c1.mc.m.reduce((a,b)=>a+b,0)/N;
+  $('#c1-ro').innerHTML=`h(t) = <b>${st.h.toFixed(4)}</b> · S(t) = <b>${st.S.toFixed(4)}</b><br>E[V] = <b class="acc">${st.meanV.toFixed(4)}</b> · 中位數 = <b>${st.medV.toFixed(4)}</b><br>MC 平均：quantile <b>${mq.toFixed(4)}</b> · R 個取最小 <b>${mm.toFixed(4)}</b>`;
+  $('#c1-v svg').setAttribute('aria-label',`${H.name}、R = ${c1.R}、t = ${c1.t.toFixed(2)}：E[V] = ${st.meanV.toFixed(3)}，兩組直方圖與閉式密度重合`)}
+
+/* ---------- C2 ---------- */
+const c2={seed:7,policy:'fig2',L0:2,anchor:'mean',b:1.5,sigma:.5,t:.5,sel:null,show:false,playing:false,sm:null,key:'',raf:0,state:[],focus:0};
+const c2Opts=()=>({seed:c2.seed,policy:c2.policy,L0:c2.L0,anchorMode:c2.anchor,b:c2.b,sigma:c2.sigma});
+function c2Ensure(){const k=JSON.stringify(c2Opts());if(k!==c2.key){c2.sm=c2Sample(c2Opts());c2.key=k}}
+const meanCache=new Map();
+function meanCurve(o){const key=[o.policy,o.L0,o.anchorMode,o.b].join();if(meanCache.has(key))return meanCache.get(key);
+  const m=new Float64Array(51);for(let s=1;s<=200;s++){const ev=c2Sample({...o,seed:hashSeed(s),sigma:0}).events;for(const e of ev)if(e.type==='split')for(let j=0;j<=50;j++)if(e.t<=j/50)m[j]++}
+  for(let j=0;j<=50;j++)m[j]/=200;meanCache.set(key,m);return m}
+const treeOf=g=>parseInt(g.slice(1),10);
+function drawTraj(svg,sm,o){const W=o.W,H=o.H,narrow=W<520,mr=o.static?14:(narrow?84:110);
+  const f=frame(svg,{W,H,m:{l:o.static?44:34,r:mr,t:14,b:o.static?26:30},x:[0,1],y:o.static?[-1.9,1.9]:[-3,3],xt:o.static?[]:[0,.25,.5,.75,1],yt:o.static?[]:[-2,-1,0,1,2],xf:v=>String(v),xl:o.static?'':'t'});
+  if(o.static){tx(f.g,f.X(0),H-6,'t = 0',{class:'tk','text-anchor':'start'});tx(f.g,f.X(1),H-6,'t = 1',{class:'tk','text-anchor':'end'})}
+  const cid='cp'+(o.id||'x');const cp=el('clipPath',{id:cid},svg);el('rect',{x:f.x0-6,y:f.y1-4,width:f.x1-f.x0+12,height:f.y0-f.y1+8},cp);
+  const g=el('g',{'clip-path':`url(#${cid})`},svg),top=el('g',null,svg);
+  const P=pt=>[f.X(pt[0]),f.Y(pt[1])];
+  for(const s of sm.segs){el('path',{d:lp(s.pts.map(P)),class:(s.type==='del'?'brdel':'br')+' t'+s.tree},g)}
+  for(const s of sm.segs){const e=P(s.pts[s.pts.length-1]);
+    if(s.type==='split')el('circle',{cx:e[0],cy:e[1],r:4,class:'t'+s.tree+'f'},g);
+    if(s.type==='del'){const d=4.5;el('path',{d:`M${e[0]-d} ${e[1]-d}L${e[0]+d} ${e[1]+d}M${e[0]+d} ${e[1]-d}L${e[0]-d} ${e[1]+d}`,stroke:'var(--accent)','stroke-width':2.2},g)}}
+  sm.x0.forEach((v,k)=>{const y=f.Y(v);el('rect',{x:f.X(0)-5,y:y-5,width:10,height:10,class:'t'+(k+1)+'f'},top);tx(top,f.X(0)+9,y-9,'樹 '+(k+1),{class:'tlab',style:`fill:var(--c-t${k+1})`})});
+  X1.forEach((v,i)=>{el('circle',{cx:f.X(1),cy:f.Y(v),r:4.5,class:'ink-f'},top);if(!o.static)tx(top,f.X(1)+8,f.Y(v)+4,'x₁⁽'+sup(i+1)+'⁾',{class:'labm'})});
+  const col=f.X(1)+(narrow?56:66);
+  if(!o.static){const marks=[];sm.roots.forEach(function walk(n){if(n.left){marks.push({n,y:f.Y(n.a),lab:'a'+sub(n.label)});walk(n.left);walk(n.right)}else if(n.del)marks.push({n,y:f.Y(n.a),lab:'ø',open:1})});
+    marks.sort((a,b)=>a.y-b.y);let last=-1e9;marks.forEach(m=>{m.ly=Math.max(m.y+4,last+13);last=m.ly});
+    marks.forEach(m=>{if(m.open)el('circle',{cx:col,cy:m.y,r:4.5,class:'open'},top);else el('path',{d:`M${col} ${m.y-6}l6 6l-6 6l-6 -6z`,class:'diam'},top);tx(top,col+9,m.ly,m.lab,{class:'labm'})});
+    tx(top,col,f.y1-2,'錨點',{class:'al','text-anchor':'middle'});
+    const xt=f.X(o.t);el('line',{x1:xt,x2:xt,y1:f.y1,y2:f.y0,class:'cur'},top);
+    for(const s of o.state){const y=f.Y(s.x);
+      if(s.label===o.sel){const node=findNode(sm.roots,s.label),tx2=node.left||node.del?col:f.X(1);el('path',{d:`M${xt} ${y}L${tx2} ${f.Y(s.a)}`,class:'selln'},top)}
+      el('circle',{cx:xt,cy:y,r:s.label===o.sel?7:5.5,class:'t'+treeOf(s.g)+'f alive'},top)}}
+  return f}
+function findNode(roots,label){let hit=null;roots.forEach(function w(n){if(n.label===label)hit=n;if(n.left){w(n.left);w(n.right)}});return hit}
+function initC2(){
+  const T=$('#c2-t'),S=$('#c2-s');
+  T.addEventListener('input',()=>{if(c2.playing)stopC2();c2.t=+T.value;renderC2()});
+  S.addEventListener('input',()=>{c2.sigma=+S.value;renderC2()});
+  segInit($('#c2-hz'),'b',v=>{c2.b=+v;renderC2()});
+  $('#c2-re').addEventListener('click',()=>{c2.seed++;renderC2()});
+  $('#c2-play').addEventListener('click',()=>c2.playing?stopC2():playC2());
+  $('#c2-back').addEventListener('click',()=>{c2.t=Math.max(0,Math.round((c2.t-.05)*200)/200);renderC2()});
+  $('#c2-fwd').addEventListener('click',()=>{c2.t=Math.min(1,Math.round((c2.t+.05)*200)/200);renderC2()});
+  const l0=$('#c2-l0');[1,2,3,4].forEach(n=>l0.insertAdjacentHTML('beforeend',`<button type="button" data-l="${n}" aria-pressed="${n===2}">${n}</button>`));
+  segInit(l0,'l',v=>{c2.L0=+v;if(c2.policy==='fig2'&&c2.L0!==2){c2.policy='uniform';$('#c2-pol').value='uniform';announce('c2','Fig. 2 的樹只有 2 棵，已改用均勻相鄰合併')}c2.sel=null;renderC2()});
+  $('#c2-pol').addEventListener('change',e=>{c2.policy=e.target.value;if(c2.policy==='fig2'){c2.L0=2;segSet(l0,'l',2)}c2.sel=null;renderC2()});
+  segInit($('#c2-an'),'a',v=>{c2.anchor=v;renderC2()});
+  const sh=$('#c2-show');sh.addEventListener('change',()=>{c2.show=sh.checked;renderC2()});
+  $('#c2-adv').addEventListener('toggle',e=>{if(e.target.open&&!c2.show){c2.show=true;sh.checked=true;renderC2()}});
+  $('#open-adv').addEventListener('click',()=>{$('#c2-adv').open=true});
+  rmUI();MQ.addEventListener&&MQ.addEventListener('change',e=>{RM=e.matches;if(RM&&c2.playing)stopC2();rmUI()});
+  renderC2()}
+function rmUI(){$('#c2-play').classList.toggle('hide',RM);$('#c2-back').classList.toggle('hide',!RM);$('#c2-fwd').classList.toggle('hide',!RM)}
+function playC2(){if(RM)return;c2.playing=true;$('#c2-play').textContent='暫停';const t0=c2.t>=1?0:c2.t,start=performance.now();
+  const fr=now=>{if(!c2.playing)return;const t=Math.min(1,t0+(now-start)/4000);c2.t=Math.round(t*200)/200;renderC2(true);if(t<1)c2.raf=requestAnimationFrame(fr);else stopC2()};c2.raf=requestAnimationFrame(fr)}
+function stopC2(){c2.playing=false;cancelAnimationFrame(c2.raf);$('#c2-play').textContent='播放';renderC2()}
+function renderC2(quiet){c2Ensure();const sm=c2.sm,st=c2State(sm,c2.t);c2.state=st;
+  $('#c2-t').value=c2.t;$('#c2-to').textContent=c2.t.toFixed(3);$('#c2-so').textContent=c2.sigma.toFixed(2);
+  $('#c2-t').setAttribute('aria-valuetext',`t = ${c2.t.toFixed(3)}`);
+  if(c2.sel!==null&&!st.some(s=>s.label===c2.sel))c2.sel=null;
+  let box=$('#c2-fig'),W=widthOf(box,300,700);
+  drawTraj($('svg',box),sm,{W,H:W<520?300:340,t:c2.t,state:st,sel:c2.sel,id:'c2'});
+  $('#c2-leg').innerHTML=sm.roots.map((_,k)=>`<span class="lg" style="--t:${k}"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" class="br t${k+1}" stroke-width="2"/></svg>樹 ${k+1}</span>`).join('')+'<span class="lg" style="gap:6px"><svg width="12" height="12" aria-hidden="true"><path d="M2 2L10 10M10 2L2 10" stroke="var(--accent)" stroke-width="2"/></svg>刪除</span><span class="lg">● 分裂點　■ x₀　◇ 內部錨點</span>';
+  $$('#c2-leg .lg').forEach(s=>s.classList.add('noline'));
+  // minimap
+  box=$('#c2-mini');const mw=widthOf(box,240,700);const parts=drawForest($('svg',box),sm.roots,mw,180,{r:9,pad:{l:20,r:20,t:34,b:34},noW:mw<300});
+  for(const s of sm.segs){const alive=(s.t0<=c2.t&&c2.t<s.t1)||(c2.t===1&&s.type==='leaf');if(!alive)continue;const ln=parts.edges.get(s.node)||parts.stems.get(s.node);if(ln)ln.classList.add('on');parts.nodes.get(s.node).classList.add('on')}
+  // split counts
+  box=$('#c2-cnt');const cw=widthOf(box,240,700),tot=5-c2.L0;const f=frame($('svg',box),{W:cw,H:130,m:{l:30,r:12,t:10,b:26},x:[0,1],y:[0,tot],xt:[0,.5,1],yt:Array.from({length:tot+1},(_,i)=>i),xl:'t'});
+  const hz=hazard(c2.b,1),ts=Array.from({length:101},(_,i)=>i/100);
+  el('path',{d:lp(ts.map(t=>[f.X(t),f.Y(tot*hz.F(t))])),class:'acc'},f.g);
+  const mc=meanCurve(c2Opts());el('path',{d:lp(Array.from(mc,(v,j)=>[f.X(j/50),f.Y(v)])),class:'ink dot'},f.g);
+  const sp=sm.events.filter(e=>e.type==='split').map(e=>e.t).sort((a,b)=>a-b),stp=[[f.X(0),f.Y(0)]];sp.forEach((t,i)=>{stp.push([f.X(t),f.Y(i)],[f.X(t),f.Y(i+1)])});stp.push([f.X(1),f.Y(sp.length)]);
+  el('path',{d:lp(stp),class:'stepl'},f.g);el('line',{x1:f.X(c2.t),x2:f.X(c2.t),y1:f.y1,y2:f.y0,class:'cur'},f.g);
+  // table + readout
+  const done=sm.events.filter(e=>e.type==='split'&&e.t<=c2.t).length,dels=sm.events.filter(e=>e.type==='del'&&e.t<=c2.t).length,sumR=st.reduce((a,e)=>a+e.R,0);
+  $('#c2-ro').innerHTML=`t = <b>${c2.t.toFixed(3)}</b> · L<sub>t</sub> = <b>${st.length}</b> · 已分裂 <b>${done}</b> 次 · 已刪除 <b>${dels}</b> 個`+(c2.show?` · ΣR = <b class="acc">${sumR}</b>（剩餘分裂數 ${tot-done}）`:'');
+  const tab=$('#c2-tab');tab.classList.toggle('stack',c2.show);const cols=['i','值 x'].concat(c2.show?['分支 g','前方節點','R（= w − 1）','ρ','錨點 a']:[]);
+  $('thead',tab).innerHTML='<tr>'+cols.map((c,i)=>`<th${i>0&&i!==2&&i!==3?' class="num"':''}>${c}</th>`).join('')+'</tr>';
+  const fm=v=>v.toFixed(3).replace('-','−');
+  $('tbody',tab).innerHTML=st.map((s,i)=>{const cells=[i+1,fm(s.x)].concat(c2.show?[s.g.replace('<','⟨').replace('>','⟩'),(+s.label<=5?'葉 ':'節點 ')+s.label,s.R,s.rho,fm(s.a)]:[]);
+    return `<tr tabindex="-1" data-l="${s.label}" aria-selected="${s.label===c2.sel}">`+cells.map((c,j)=>`<td data-h="${cols[j]}"${j>0&&j!==2&&j!==3?' class="num"':''}>${c}</td>`).join('')+'</tr>'}).join('');
+  const rows=$$('tbody tr',tab);c2.focus=Math.min(c2.focus,rows.length-1);if(rows[c2.focus])rows[c2.focus].setAttribute('tabindex','0');
+  rows.forEach((r,i)=>{const pick=()=>{c2.focus=i;c2.sel=c2.sel===r.dataset.l?null:r.dataset.l;renderC2();const nr=$$('#c2-tab tbody tr')[i];if(nr)nr.focus()};
+    r.addEventListener('click',pick);
+    r.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();return}let j=i;if(e.key==='ArrowDown')j=Math.min(rows.length-1,i+1);else if(e.key==='ArrowUp')j=Math.max(0,i-1);else return;e.preventDefault();r.setAttribute('tabindex','-1');rows[j].setAttribute('tabindex','0');rows[j].focus();c2.focus=j})});
+  $('#c2-fig svg').setAttribute('aria-label',`條件路徑：t = ${c2.t.toFixed(2)}，${st.length} 個元素，已分裂 ${done} 次，已刪除 ${dels} 個`);
+  if(!c2.playing&&!quiet)announce('c2',`t = ${c2.t.toFixed(2)}，${st.length} 個元素`)}
+
+/* ---------- hero ---------- */
+function renderHero(){const box=$('#hero-fig'),W=widthOf(box,300,960);drawTraj($('svg',box),c2Sample({seed:7,policy:'fig2',L0:2,anchorMode:'mean',b:1.5,sigma:.3}),{W,H:W<600?200:250,static:true,id:'hero'})}
+
+/* ---------- C3 ---------- */
+const c3={kind:'two',n1:3,n2:12,pi:.5,lam:8,b:1.5,t:.3,k:2,seed:1,p:null,eu:null,paths:null,fl:0,simKey:'',tm:0};
+const c3Prior=()=>c3.kind==='poisson'?prior({kind:'poisson',lam:c3.lam}):prior({kind:'two',n1:c3.n1,n2:c3.n2,pi:c3.pi});
+const c3kmax=()=>c3.kind==='two'?Math.max(c3.n1,c3.n2):Math.ceil(c3.lam+4*Math.sqrt(c3.lam));
+function c3Paths(p,b,seed,n=20,N=1000){ // first n runs of c3Euler (same stream), keeping jump times
+  const tg=cosGrid(N),r=mulberry32(seed),out=[];
+  for(let i=0;i<n;i++){let x=0;const jumps=[];for(let j=0;j<N;j++){const q=posterior(p,b,tg[j],x),R=q.marg>0?q.R:0,raw=(tg[j+1]-tg[j])*b/(1-tg[j])*R;if(r()<Math.min(1,raw)){x++;jumps.push(tg[j+1])}}out.push(jumps)}
+  return out}
+function c3Sim(){const key=[c3.kind,c3.n1,c3.n2,c3.pi,c3.lam,c3.b,c3.seed].join();if(key===c3.simKey)return;c3.simKey=key;
+  const p=c3Prior();c3.eu=c3Euler(p,c3.b,c3.seed);c3.fl=priorTV(p,c3.seed);c3.paths=c3Paths(p,c3.b,c3.seed);renderC3C()}
+function c3Changed(){c3.p=c3Prior();const km=c3kmax(),K=$('#c3-k');K.max=km;if(c3.k>km){c3.k=km}K.value=c3.k;renderC3AB();clearTimeout(c3.tm);c3.tm=setTimeout(c3Sim,250)}
+function initC3(){
+  segInit($('#c3-kind'),'k',v=>{c3.kind=v;$$('.c3two').forEach(e=>e.classList.toggle('hide',v!=='two'));$$('.c3poi').forEach(e=>e.classList.toggle('hide',v==='two'));c3Changed()});
+  segInit($('#c3-hz'),'b',v=>{c3.b=+v;c3Changed()});
+  [['n1',v=>v,'c3-n1o',v=>v],['n2',v=>v,'c3-n2o',v=>v],['pi',v=>v,'c3-pio',v=>v.toFixed(2)],['lam',v=>v,'c3-lamo',v=>v.toFixed(1)]].forEach(([k,_,o,fmt])=>{const inp=$('#c3-'+k);inp.addEventListener('input',()=>{c3[k]=+inp.value;$('#'+o).textContent=fmt(c3[k]);c3Changed()})});
+  $('#c3-t').addEventListener('input',e=>{c3.t=+e.target.value;renderC3AB()});
+  $('#c3-k').addEventListener('input',e=>{c3.k=+e.target.value;renderC3AB()});
+  $('#c3-re').addEventListener('click',()=>{c3.seed++;c3Sim()});
+  c3.p=c3Prior();renderC3AB();c3Sim()}
+function renderC3AB(){const p=c3.p,km=c3kmax(),b=c3.b,t=c3.t,k=c3.k,S=Math.pow(1-t,b);
+  $('#c3-to').textContent=t.toFixed(2);$('#c3-ko').textContent=k;$('#c3-t').setAttribute('aria-valuetext',`t = ${t.toFixed(2)}`);$('#c3-k').setAttribute('aria-valuetext',`k = ${k}`);
+  const post=[];for(let j=0;j<=km;j++)post.push(posterior(p,b,t,j));
+  const Rs=post.map(q=>q.marg>0?q.R:NaN),lamS=c3.kind==='poisson'?c3.lam*S:null;
+  const ymax=Math.max(1,...Rs.filter(Number.isFinite),lamS||0)*1.12;
+  // A
+  let box=$('#c3-a'),W=widthOf(box,260,520);const xt=[],step=km<=15?1:5;for(let j=0;j<=km;j+=step)xt.push(j);
+  let f=frame($('svg',box),{W,H:200,m:{l:34,r:10,t:12,b:28},x:[-.5,km+.5],y:[0,ymax],xt,yt:niceTicks(ymax,4),yf:v=>String(+v.toFixed(1)),xl:'k'});
+  const bw=(f.x1-f.x0)/(km+1);
+  Rs.forEach((R,j)=>{const g=el('g',{style:'cursor:pointer'},f.g),x=f.X(j)-bw*.36,w=bw*.72;
+    el('rect',{x:f.X(j)-bw/2,y:f.y1,width:bw,height:f.y0-f.y1,class:'barhit'},g);
+    if(Number.isFinite(R))el('rect',{x,y:f.Y(R),width:w,height:Math.max(0,f.y0-f.Y(R)),class:'bar'+(j===k?' sel':''),rx:2},g);
+    else tx(g,f.X(j),f.y0-4,'—',{class:'tk','text-anchor':'middle'});
+    g.addEventListener('click',()=>{c3.k=j;$('#c3-k').value=j;renderC3AB()})});
+  if(lamS!==null){el('line',{x1:f.x0,x2:f.x1,y1:f.Y(lamS),y2:f.Y(lamS),class:'ref'},f.g);tx(f.g,f.x1-4,f.Y(lamS)-6,'λS(t) = '+lamS.toFixed(3),{class:'al','text-anchor':'end'})}
+  // marginal strip
+  box=$('#c3-am');const mg=post.map(q=>q.marg),mm=Math.max(...mg)||1;
+  f=frame($('svg',box),{W,H:78,m:{l:34,r:10,t:8,b:22},x:[-.5,km+.5],y:[0,mm*1.1],xt,yt:[]});
+  mg.forEach((v,j)=>{if(v>0)el('rect',{x:f.X(j)-bw*.36,y:f.Y(v),width:bw*.72,height:f.y0-f.Y(v),class:'bar'+(j===k?' sel':''),rx:2},f.g)});
+  // B
+  const q=post[k]||posterior(p,b,t,k),ok=q.marg>0,R=q.R;
+  box=$('#c3-bp');const W2=widthOf(box,260,520);
+  if(!ok){size($('svg',box),W2,150);tx($('svg',box),W2/2,75,'此狀態不可能：P(Nₜ = k) = 0',{class:'al','text-anchor':'middle'});size($('#c3-bl svg'),W2,170);
+    $('#c3-rb').innerHTML=`k = ${k} 在 t = ${t.toFixed(2)} 不可能出現（${t===0?'t = 0 時 F = 0，只有 k = 0 可能':'沒有 n ≥ k 的先驗質量'}）。`;return}
+  const ns=[];for(let n=k;n<=NMAX;n++)if(q.w[n]>1e-4)ns.push(n);const nlo=Math.min(...ns),nhi=Math.max(...ns,nlo+1);
+  const lt=ns.length<=5?ns:[0,1,2,3,4].map(i=>ns[Math.round(i*(ns.length-1)/4)]);
+  f=frame($('svg',box),{W:W2,H:150,m:{l:38,r:14,t:10,b:28},x:[nlo-.6,nhi+.6],y:[0,1.05],xt:[...new Set(lt)],yt:[0,.5,1],xl:'n'});
+  for(const n of ns){el('line',{x1:f.X(n),x2:f.X(n),y1:f.y0,y2:f.Y(q.w[n]),class:'ink'},f.g);el('circle',{cx:f.X(n),cy:f.Y(q.w[n]),r:4,class:'ink-f'},f.g)}
+  box=$('#c3-bl');const bmax=Math.max(4,2*R+2),bs=Array.from({length:200},(_,i)=>.05+(bmax-.05)*i/199),Ls=bs.map(x=>bregLoss(q.w,k,x));
+  const lmin=Math.min(...Ls),lmax=Math.max(...Ls),pad=(lmax-lmin)*.08||1;
+  f=frame($('svg',box),{W:W2,H:170,m:{l:44,r:14,t:10,b:28},x:[0,bmax],y:[lmin-pad,lmax+pad],xt:niceTicks(bmax,4).slice(0,6),xf:v=>String(+v.toFixed(1)),yt:[],xl:'b'});
+  el('path',{d:lp(bs.map((x,i)=>[f.X(x),f.Y(Ls[i])])),class:'ink'},f.g);
+  if(R>1e-9){const Lr=bregLoss(q.w,k,R);el('line',{x1:f.X(R),x2:f.X(R),y1:f.y1,y2:f.y0,class:'cur'},f.g);el('circle',{cx:f.X(R),cy:f.Y(Lr),r:5,class:'acc-f'},f.g);tx(f.g,f.X(R)+(f.X(R)>W2*.7?-8:8),f.y1+14,'b = R̄ₜ(k)',{class:'al','text-anchor':f.X(R)>W2*.7?'end':'start'})}
+  const top=ns.slice(0,4).map(n=>`P(${n}) = ${q.w[n].toFixed(4)}`).join(' · ')+(ns.length>4?' · …':'');
+  $('#c3-rb').innerHTML=`P(Nₜ = ${k}) = <b>${q.marg.toFixed(5)}</b><br>後驗：${top}<br>R̄ₜ(${k}) = μ − k = <b class="acc">${R.toFixed(3)}</b>`+(lamS!==null?`（λS(t) = ${lamS.toFixed(4)}）`:'')+(R<=1e-9?'<br>R̄ = 0：損失為 b，下確界在 b → 0，取不到（與 App. E.4 一致）。':'');
+  $('#c3-a svg').setAttribute('aria-label',`t = ${t.toFixed(2)} 的邊際剩餘數；k = ${k} 時為 ${R.toFixed(3)}`)}
+function renderC3C(){if(!c3.eu)return;const e=c3.eu,p=c3Prior(),runs=e.fin.length;let mx=0;for(let n=0;n<=NMAX;n++)if(e.cnt[n]>0||p[n]>1e-4)mx=n;mx=Math.max(mx,1);
+  let box=$('#c3-ct'),W=widthOf(box,260,520);let f=frame($('svg',box),{W,H:190,m:{l:34,r:10,t:10,b:28},x:[0,1],y:[0,mx],xt:[0,.5,1],yt:niceTicks(mx,4),xl:'t'});
+  c3.paths.forEach(js=>{const pts=[[f.X(0),f.Y(0)]];js.forEach((t,i)=>{pts.push([f.X(t),f.Y(i)],[f.X(t),f.Y(i+1)])});pts.push([f.X(1),f.Y(js.length)]);el('path',{d:lp(pts),class:'traj'},f.g)});
+  box=$('#c3-ch');W=widthOf(box,260,520);const hm=Math.max(...Array.from(e.cnt,c=>c/runs),...p)*1.1;
+  const xt=[];const st=mx<=15?(mx<=8?1:2):5;for(let n=0;n<=mx;n+=st)xt.push(n);
+  f=frame($('svg',box),{W,H:190,m:{l:40,r:10,t:10,b:28},x:[-.6,mx+.6],y:[0,hm],xt,yt:niceTicks(hm,3),yf:v=>String(+v.toFixed(2)),xl:'終值 n'});
+  const bw=(f.x1-f.x0)/(mx+1.2)*.8;
+  for(let n=0;n<=mx;n++){const v=e.cnt[n]/runs;if(v>0)el('rect',{x:f.X(n)-bw/2,y:f.Y(v),width:bw,height:f.y0-f.Y(v),class:'barq',rx:1.5},f.g);if(p[n]>1e-4)el('circle',{cx:f.X(n),cy:f.Y(p[n]),r:4,class:'hollow'},f.g)}
+  let pm=0;for(let n=0;n<=NMAX;n++)pm+=n*p[n];
+  $('#c3-rc').innerHTML=`先驗平均 <b>${pm.toFixed(3)}</b> · 樣本平均 <b>${e.mean.toFixed(3)}</b> · Euler TV <b class="acc">${e.tv.toFixed(4)}</b> · 雜訊下限 TV（直接從先驗抽 2000 個）<b>${c3.fl.toFixed(4)}</b> · 截斷步數 <b>${e.clipped}</b>`}
+
+/* ---------- timeline ---------- */
+const TL_GROUP={'2210.02747':['fw','bf-flow-matching-to-generator-matching'],'2302.00482':['fw','bf-flow-matching-to-generator-matching'],'2410.20587':['fw','bf-flow-matching-to-generator-matching'],'2412.06264':['fw','bf-flow-matching-to-generator-matching'],
+ '2407.15595':['disc','bf-discrete-flow-matching-ctmc'],'2406.07524':['disc','bf-discrete-flow-matching-ctmc'],
+ '2305.16261':['var','bf-variable-length-prior-work'],'2506.09018':['var','bf-variable-length-prior-work'],'2508.17815':['var','bf-variable-length-prior-work'],'2510.03506':['var','bf-variable-length-prior-work'],
+ '2511.09465':['me','bf-forest-z-and-conditional-path']};
+const TL_NAME={fw:'框架',disc:'離散',var:'變長前作',me:'本文',other:'其他'};
+function renderTimeline(){const track=$('#rail-track'),chips=$('#tl-chips');let data;
+  try{data=JSON.parse($('#timeline-data').textContent);if(!Array.isArray(data))throw 0}catch(e){track.innerHTML='<p class="note">時間線資料尚未提供</p>';$('.tl-ctl').classList.add('hide');return}
+  if(!data.some(e=>e.arxiv==='2511.09465'))data.push({year:2025,title:'Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions',authors_short:'本論文',arxiv:'2511.09465',role:'以分裂與刪除構造變長條件路徑。'});
+  data=data.map((e,i)=>({e,i})).sort((a,b)=>(+a.e.year||0)-(+b.e.year||0)||a.i-b.i).map(o=>o.e);
+  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const used=new Set();
+  data.forEach(e=>{const g=TL_GROUP[e.arxiv]||['other',null];used.add(g[0]);const slug=g[1];const a=document.createElement('article');a.className='ev'+(g[0]==='me'?' me':'');a.dataset.g=g[0];
+    a.innerHTML=`<span class="yr">${esc(e.year)}</span><span class="grp">${TL_NAME[g[0]]}</span><h3>${esc(e.title)}</h3><div class="who">${esc(e.authors_short)}</div>${e.role?`<p title="${esc(e.role)}">${esc(e.role)}</p>`:''}<div class="lk">${e.arxiv?`<a href="https://arxiv.org/abs/${esc(e.arxiv)}">arXiv ↗</a>`:''}${slug?`<a href="${slug}.html">筆記</a>`:''}</div>`;track.appendChild(a)});
+  const on=new Set(used);
+  Object.keys(TL_NAME).filter(k=>used.has(k)).forEach(k=>{const b=document.createElement('button');b.type='button';b.className='chip';b.setAttribute('aria-pressed','true');b.textContent=TL_NAME[k];b.dataset.g=k;
+    b.addEventListener('click',()=>{if(on.has(k)&&on.size===used.size){on.clear();on.add(k)}else if(on.has(k)){on.delete(k);if(!on.size)used.forEach(x=>on.add(x))}else on.add(k);
+      $$('.chip',chips).forEach(c=>c.setAttribute('aria-pressed',String(on.has(c.dataset.g))));$$('.ev',track).forEach(ev=>ev.classList.toggle('dim',!on.has(ev.dataset.g)))});chips.appendChild(b)});
+  const rail=$('#rail'),by=dir=>rail.scrollBy({left:dir*Math.min(rail.clientWidth*.8,560),behavior:RM?'auto':'smooth'});
+  $('#tl-prev').addEventListener('click',()=>by(-1));$('#tl-next').addEventListener('click',()=>by(1));
+  rail.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){by(1);e.preventDefault()}if(e.key==='ArrowLeft'){by(-1);e.preventDefault()}})}
+
+/* ---------- toc, theme, appbar ---------- */
+function initToc(){const secs=$$('[data-toc]'),ol=$('#toc'),bar=$('#tocbar');
+  secs.forEach(s=>{ol.insertAdjacentHTML('beforeend',`<li><a href="#${s.id}"><span class="n">${s.dataset.toc}</span><span>${s.dataset.tt}</span></a></li>`);bar.insertAdjacentHTML('beforeend',`<a href="#${s.id}">${s.dataset.toc} ${s.dataset.tt}</a>`)});
+  const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){const id=e.target.id;$$('.toc a,.tocbar a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id));const ab=$(`.tocbar a[href="#${id}"]`);if(ab&&bar.offsetParent)bar.scrollTo({left:ab.offsetLeft-16,behavior:RM?'auto':'smooth'})}})},{rootMargin:'-40% 0px -55% 0px'});
+  secs.forEach(s=>io.observe(s));
+  addEventListener('scroll',()=>$('#appbar').classList.toggle('raised',scrollY>8),{passive:true})}
+function initTheme(){let saved=null;try{saved=localStorage.getItem('pm-theme')}catch(e){}if(saved)document.documentElement.dataset.theme=saved;
+  $('#theme').addEventListener('click',()=>{const cur=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');const nx=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=nx;try{localStorage.setItem('pm-theme',nx)}catch(e){}})}
+
+/* ---------- self test (?test): design.md §5 / §6.4 ---------- */
+function selfTest(){let pass=0,fail=0;const msgs=[];const ok=(c,m)=>{console.assert(c,m);if(c)pass++;else{fail++;msgs.push(m)}};
+  const near=(a,b,t)=>Math.abs(a-b)<=t+1e-12,mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+  // C1
+  [[1.5,1,3,.5,3,.3536,.5909,.5714,.5887,.5922],[1.5,1,1,0,1.5,1,.4,.37,.3932,.3984],[1,1,1,.5,2,.5,.75,.75,.7466,.7492],[2,1,5,.2,2.5,.64,.2727,.2536,.2708,.2712],[2,.95,3,.5,4.4444,.2244,.5643,.5491,.5627,.5653],[1.5,1,20,.9,15,.0316,.9032,.9023,.9031,.9033]].forEach(([b,c,R,t,h,S,E,md,mq,mm])=>{
+    const s=c1Stats(b,c,R,t),mc=c1MC(b,c,R,t,1);ok(near(s.h,h,1e-4)&&near(s.S,S,1e-4)&&near(s.meanV,E,1e-4)&&near(s.medV,md,1e-4),`C1 closed b=${b} c=${c} R=${R} t=${t}`);
+    ok(near(mean(mc.q),mq,5e-4)&&near(mean(mc.m),mm,5e-4),`C1 MC b=${b} R=${R}: ${mean(mc.q).toFixed(4)} ${mean(mc.m).toFixed(4)}`);
+    let I=0;for(let i=0;i<4000;i++)I+=s.pdf(t+(c-t)*(i+.5)/4000)*(c-t)/4000;ok(near(I,1,1e-3),'C1 pdf norm')});
+  ok(hazard(2,.95).S(.97)===0&&hazard(2,.95).F(.97)===1&&hazard(1.5,.95).S(.97)===0,'C1 clamp');
+  // C2
+  const fr=buildForest('fig2',2,'mean',null);ok(near(fr[0].a,-.9,1e-9)&&near(fr[1].right.a,1.05,1e-9)&&near(fr[1].a,.56667,1e-4)&&fr[0].w===2&&fr[1].w===3,'C2 anchors');
+  const base={seed:7,policy:'fig2',L0:2,anchorMode:'mean',b:1.5,sigma:.5},sm=c2Sample(base);
+  ok(near(sm.x0[0],.1420,1e-4)&&near(sm.x0[1],-.8643,1e-4),'C2 x0');
+  [['split','6',.3882,-.6668],['del','2',.83,-.314],['split','8',.1732,-.4717],['split','7',.8476,.8943]].forEach(([ty,l,t,x],i)=>{const e=sm.events[i];ok(e&&e.type===ty&&e.label===l&&near(e.t,t,1e-4)&&near(e.x,x,1e-3),`C2 event ${i}`)});
+  const s5=c2State(sm,.5),exp5=[['(1, <↑>)',-1.002,0,0,-1.4],['(1, <↓>)',-.705,0,1,-.4],['(2, <↑>)',-.411,0,0,-.4],['(2, <↓>)',.024,1,0,1.05]];
+  ok(s5.length===4&&exp5.every(([g,x,R,rho,a],i)=>s5[i].g===g&&near(s5[i].x,x,1e-3)&&s5[i].R===R&&s5[i].rho===rho&&near(s5[i].a,a,1e-9)),'C2 state t=0.5');
+  ok(c2State(sm,.25).length===3&&c2State(sm,1).map(e=>e.x).every((v,i)=>near(v,X1[i],1e-12)),'C2 state t=0.25, t=1');
+  const sm0=c2Sample({...base,sigma:0});ok(sm0.events.every((e,i)=>e.t===sm.events[i].t),'C2 sigma does not change event times');
+  let inv=true;for(const policy of ['uniform','rich','proximity'])for(const L0 of [1,2,3,4])for(const am of ['mean','child'])for(let s=1;s<=10;s++){const q=c2Sample({seed:s,policy,L0,anchorMode:am,b:1.5,sigma:.5}),end=c2State(q,1);
+    if(q.roots.length!==L0||end.length!==4||!end.every((e,i)=>near(e.x,X1[i],1e-12))||q.events.filter(e=>e.type==='split').length!==5-L0)inv=false;
+    for(const t of [.1,.5,.9]){const done=q.events.filter(e=>e.type==='split'&&e.t<=t).length;if(c2State(q,t).reduce((a,e)=>a+e.R,0)!==5-L0-done)inv=false}}
+  ok(inv,'C2 invariants (3 policies x 4 L0 x 2 anchors x 10 seeds)');
+  let n=0;for(let s=1;s<=1000;s++)n+=c2Sample({...base,seed:s}).events.filter(e=>e.type==='split'&&e.t<=.5).length;
+  ok(near(n/1000,1.966,.002)&&Math.abs(n/1000-3*hazard(1.5).F(.5))<.08,'C2 seeds 1-1000 mean splits t=0.5: '+(n/1000).toFixed(3));
+  n=0;for(let s=1;s<=4000;s++)n+=c2Sample({...base,sigma:0,seed:hashSeed(s)}).events.filter(e=>e.type==='split'&&e.t<=.5).length;
+  ok(Math.abs(n/4000-1.9393)<.04,'C2 hashed seeds 1-4000 mean splits t=0.5: '+(n/4000).toFixed(4));
+  const ms=c2MeanSplits({policy:'fig2',L0:2,anchorMode:'mean',b:1.5},.5);ok(near(ms,1.935,1e-9)&&near(meanCurve({policy:'fig2',L0:2,anchorMode:'mean',b:1.5})[25],ms,1e-12),'C2 c2MeanSplits t=0.5 = '+ms);
+  ok(near(c2MeanSplits({policy:'fig2',L0:2,anchorMode:'mean',b:1.5},.25),1.085,1e-9),'C2 c2MeanSplits t=0.25');
+  const lay=forestLayout(fr,640,260),want={1:[83.2,220],2:[201.6,220],6:[142.4,128],3:[320,220],4:[438.4,220],5:[556.8,220],7:[497.6,128],8:[408.8,36]};
+  ok(lay.edges.length===6&&lay.nodes.every(nd=>near(nd.x,want[nd.node.label][0],.1)&&near(nd.y,want[nd.node.label][1],.1))&&near(lay.stems[0].x,142.4,.1)&&lay.stems[0].y0===12&&near(lay.stems[1].y1,36,.1),'forestLayout Fig. 2');
+  // C3
+  const two=prior({kind:'two',n1:3,n2:12,pi:.5}),row=[[0,3.072],[1,2.283],[2,2.362],[3,5.767],[4,8],[5,7],[8,4],[11,1],[12,0]];
+  row.forEach(([k,R])=>ok(near(posterior(two,1.5,.3,k).R,R,1e-3),'C3 R t=0.3 k='+k));
+  [[0,3],[1,2],[2,1],[3,0],[4,8],[5,7],[8,4],[11,1],[12,0]].forEach(([k,R])=>ok(near(posterior(two,1.5,.7,k).R,R,1e-3),'C3 R t=0.7 k='+k));
+  ok(near(posterior(two,1.5,0,0).R,7.5,1e-3)&&[1,2,3,12].every(k=>posterior(two,1.5,0,k).marg===0),'C3 t=0');
+  const q2=posterior(two,1.5,.3,2);ok(near(q2.w[3],.8487,1e-3)&&near(q2.w[12],.1513,1e-3)&&near(q2.marg,.17771,1e-3),'C3 posterior t=0.3 k=2');
+  const poi=prior({kind:'poisson',lam:8});ok([0,4,8,15].every(k=>near(posterior(poi,1.5,.3,k).R,4.6853,1e-3)&&near(posterior(poi,1.5,.7,k).R,1.3145,1e-3)),'C3 Poisson lambda S(t)');
+  const eu=c3Euler(two,1.5,1),fl=priorTV(two,1);ok(near(eu.mean,7.536,.01)&&near(eu.tv,.004,.005)&&near(fl,.0055,.005)&&eu.tv<fl+.02&&eu.clipped===0,`C3 Euler: mean ${eu.mean.toFixed(3)} TV ${eu.tv.toFixed(4)} floor ${fl.toFixed(4)}`);
+  const pth=c3Paths(two,1.5,1);ok(pth.every((js,i)=>js.length===eu.fin[i]),'C3 paths match Euler runs');
+  ok(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow: scrollWidth='+document.documentElement.scrollWidth+' innerWidth='+innerWidth);
+  ok(!!document.querySelector('.katex'),'KaTeX rendered');
+  const line=`selfTest: ${pass} passed, ${fail} failed`;console.log(line,msgs);document.title=line;$('#selftest').textContent=line+(msgs.length?' · '+msgs.join(' | '):'');}
+
+/* ---------- boot ---------- */
+initTheme();initToc();renderHero();renderForest();initC1();initC2();initC3();renderTimeline();
+let lastW=innerWidth,rz=0;
+addEventListener('resize',()=>{if(innerWidth===lastW)return;lastW=innerWidth;cancelAnimationFrame(rz);rz=requestAnimationFrame(()=>{renderHero();renderForest();renderC1();renderC2(true);renderC3AB();renderC3C()})});
+function renderMath(){if(typeof renderMathInElement!=='function')return;renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],ignoredTags:['script','noscript','style','textarea','pre','code','svg'],throwOnError:false})}
+let tested=false;const runTest=()=>{if(!tested&&/[?&]test\b/.test(location.search)){tested=true;selfTest()}};
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',renderMath);else renderMath();
+addEventListener('load',()=>{if(!document.querySelector('.katex'))renderMath();runTest()});
+})();
+</script>
+</body>
+</html>

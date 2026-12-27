@@ -1,0 +1,738 @@
+Branching Flows：讓元素分裂與刪除的 flow matching
+
+跳到內容
+
+ No. 699
+ Branching Flows：讓元素分裂與刪除的 flow matching
+
+00 摘要01 問題02 Generator Matching03 Hazard 分布04 森林 Z05 條件路徑06 損失07 邊際化08 訓練與生成09 實驗結果10 設計與實作11 研究脈絡12 限制與延伸
+
+00摘要
+01問題
+02Generator Matching
+03Hazard 分布
+04森林 Z
+05條件路徑
+06損失
+07邊際化
+08訓練與生成
+09實驗結果
+10設計與實作
+11研究脈絡
+12限制與延伸
+
+ No. 699 · 互動教學 · arXiv 2511.09465
+
+ Branching Flows：讓元素分裂與刪除的 flow matching
+
+ 元素沿著二元樹分裂與刪除，因此生成時元素個數可以改變；模型只學每個元素的分裂率與刪除率。
+
+ Lukas Billera、Hedwig Nora Nordlinder、Jack Collier Ryder、Anton Oresten、Aron Stålmarck、Theodor Mosetti Björk、Ben Murrell（Karolinska Institutet）〈Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions〉
+
+ 上圖：兩個起點元素（左側方塊）在 t 由 0 到 1 的過程中分裂成四條軌跡，其中一條在途中被刪除（×），最後四個元素落在資料值上（右側圓點）。這是第 5 節互動元件 C2 的一個樣本（seed 7、σ = 0.3）。
+
+ 01 · 分裂與刪除生成過程中，元素可以原地複製成兩個（稱為分裂），或被刪除；所以起點與終點的元素個數可以不同。
+
+ 02 · 樹只在訓練時出現訓練時用一片二元樹（每個節點至多分成兩支的樹）把起點元素連到資料元素；模型不學樹，只學每個元素在生成結束前還會分裂幾次、會不會被刪除。
+
+ 03 · 任何狀態空間同一框架可搭配離散、連續與旋轉等狀態；論文在小分子、抗體序列與蛋白質結構上示範。
+
+ 閱讀原文 arXiv ↗
+ 在關聯圖中查看
+ 研究筆記總覽
+
+ 01 · 問題
+
+ 元素個數事先未知時，固定長度模型必須事先指定元素個數
+
+ Diffusion 與 flow matching 把一個容易抽樣的分布逐步運送到資料分布。它們在「狀態的元素個數事先固定」的領域表現良好，例如影像的像素數固定。分子的原子數、蛋白質的胺基酸數與序列長度則事先未知，需要另外處理（§1）。論文整理了三類現有做法：
+
+ 自回歸（autoregressive, AR）模型以停止 token 控制長度，但主要用於離散 token，而且由左到右生成；連續狀態的 AR 模型存在，但研究較少（§1）。
+
+ Diffusion／flow matching 不必由左到右，適合格點與固定長度的序列，但無法自然地改變長度（§1）。
+
+ 既有的變長方法：Edit Flows 以插入與刪除處理變長，但只適用離散序列；連續狀態的 Transdimensional Jump Diffusion 對新增元素使用近似，作者認為不清楚它能否擴展到複雜情形（§1、§5）。
+
+ 作者特別指出未知長度的中段取樣（unknown-length infix sampling）：兩側區段已知，中間要插入一段長度未知的片段。例如已知抗體的 framework 區段與結合姿勢，要設計 CDR（互補決定區）時，固定長度模型必須先指定 CDR 的長度，作者稱這種要求為「absurd」（§1）。這個問題還有一個「軟」版本：即使不固定兩側，固定長度模型在生成途中也常先讓兩側區段成形，之後模型無法再控制夾在中間的元素個數（§1）。
+
+ 所以兩類主流方法各缺一件事：AR 模型能決定長度，但由左到右且主要適用離散 token；固定長度的 diffusion／flow 不限方向，但必須事先指定元素個數。Branching Flows 讓元素在生成過程中分裂或被刪除，元素個數由模型在生成時決定。論文以奈米抗體的 CDR3 為例示範這種中段取樣：模型生成的 CDR3 長度在結合狀態為 7–29、未結合狀態為 7–40 個殘基（§4.3.1）。
+
+ 延伸閱讀：Branching Flows 的研究脈絡總覽、可變長度生成的前作
+
+ 02 · Generator Matching
+
+ Generator Matching 以條件路徑訓練邊際過程
+
+ 本頁的時間慣例與 flow matching 相同：t=0 $t=0$ 為容易抽樣的分布 p $p$ ，t=1 $t=1$ 為資料分布 q $q$ 。時間 t $t$ 的狀態寫成 Xt=(Xt(1),…,Xt(Lt)) $X_t=(X_t^{(1)},\dots,X_t^{(L_t)})$ ​=(Xt(1)​,…,Xt(Lt​)​)，是一個有序的元素列表，長度為 Lt $L_t$ ​；從本節起，Xt $X_t$ ​ 一律指整個列表，單一元素寫 Xt(i) $X_t^{(i)}$ (i)​。第 4 節會說明 Lt $L_t$ ​ 可以隨時間改變。
+
+ Generator Matching（GM；Holderrieth et al. 2024）是 flow matching 的推廣。它先選一個輔助變數 Z $Z$ ，再為每個 Z=z $Z=z$ 指定一條條件路徑（§2.1）：
+
+ Z∼pZ,Xt∣(Z=z)∼pt∣Z(dx∣z)⟹Xt∼pt(dx) $Z\sim p_Z,\qquad X_t\mid (Z=z)\sim p_{t\mid Z}(dx\mid z)\quad\Longrightarrow\quad X_t\sim p_t(dx)$ ​,Xt​∣(Z=z)∼pt∣Z​(dx∣z)⟹Xt​∼pt​(dx)
+§2.1
+
+ 條件族的選法要使邊際化之後 p0=p $p_0=p$ ​=p、p1=q $p_1=q$ ​=q。常見做法是抽 X0∼p $X_0\sim p$ ​∼p、X1∼q $X_1\sim q$ ​∼q，令 Z $Z$ 包含這兩者，讓條件過程從 X0 $X_0$ ​ 出發、在 X1 $X_1$ ​ 結束。
+
+ 描述一個馬可夫過程的方式是它的 generator Lt $\mathcal L_t$ ​：對測試函數 f $f$ ，Ltf(x)=ddsE[f(Xs)∣Xt=x]∣s=t $\mathcal L_tf(x)=\frac{d}{ds}\mathbb E[f(X_s)\mid X_t=x]\big|_{s=t}$ ​f(x)=dsd​E[f(Xs​)∣Xt​=x]​s=t​，也就是「從 x $x$ 出發，f $f$ 的期望值的瞬時變化率」。給定 Z=z $Z=z$ 的條件過程有自己的條件 generator Ltz $\mathcal L^z_t$ z​。本文的分裂與刪除是跳躍（jump），跳躍過程的 generator 寫成
+
+ Ltf(x)=∫(f(y)−f(x)) Qt(dy;x) $\mathcal L_tf(x)=\int\big(f(y)-f(x)\big)\,Q_t(dy;x)$ ​f(x)=∫(f(y)−f(x))Qt​(dy;x)
+App. E.1
+
+ 其中 Qt(dy;x) $Q_t(dy;x)$ ​(dy;x) 是從 x $x$ 跳到 y $y$ 的速率。訓練時，神經網路的 generator Ltθ $\mathcal L^\theta_t$ θ​ 對條件 generator 做回歸（conditional generator matching），損失是一個 Bregman divergence：對嚴格凸函數 φ $\varphi$ ，
+
+ D(a,b)=φ(a)−φ(b)−⟨a−b,∇φ(b)⟩ $D(a,b)=\varphi(a)-\varphi(b)-\langle a-b,\nabla\varphi(b)\rangle$ 
+定義
+
+ 第一槽 a $a$ 放條件目標，第二槽 b $b$ 放模型輸出。Bregman divergence 的關鍵性質是：E[D(a,b)] $\mathbb E[D(a,b)]$ 對 b $b$ 的最小值發生在 b=E[a] $b=\mathbb E[a]$ 。最簡單的例子是 φ(a)=a2 $\varphi(a)=a^2$ ，此時 D(a,b)=(a−b)2 $D(a,b)=(a-b)^2$ ，而 arg⁡min⁡bE(a−b)2=E[a] $\arg\min_b\mathbb E(a-b)^2=\mathbb E[a]$ ​E(a−b)2=E[a]。因此「以條件目標做回歸」學到的是條件目標在給定 Xt $X_t$ ​ 下的期望，而這個期望 generator 生成邊際路徑 pt $p_t$ ​（§2.1）。
+
+ Auxiliary GM：除了 Z $Z$ ，還可以加一個隨時間變化的輔助過程 Gt $G_t$ ​，得到聯合的條件路徑 (Xt,Gt)∣Z $(X_t,G_t)\mid Z$ ​,Gt​)∣Z；擴充後的狀態寫成 X~t=(Xt,Gt) $\tilde X_t=(X_t,G_t)$ t​=(Xt​,Gt​)。訓練的模型仍然只作用在 Xt $X_t$ ​ 上，對 Gt $G_t$ ​ 與 Z $Z$ 都邊際化。Edit Flows 已在離散情形使用這個做法；本文在 App. E.3 把它推廣到 GM 允許的任何過程（§2.1）。在 Branching Flows 中，Gt $G_t$ ​ 記錄每個元素正位於樹的哪一條分支上（第 5 節）。
+
+ 延伸閱讀：從 flow matching 到 Generator Matching 與 Auxiliary Generator Matching、Flow matching 的速度目標
+
+ 符號表（含首次定義的章節）
+
+ 符號意義首次定義
+
+ t∈[0,1] $t\in[0,1]$ 生成時間；t=0 $t=0$ 為簡單分布、t=1 $t=1$ 為資料02
+
+ Xt $X_t$ ​、Lt $L_t$ ​時間 t $t$ 的有序元素列表（整個狀態）與其長度；單一元素寫 Xt(i) $X_t^{(i)}$ (i)​02
+
+ p $p$ 、q $q$ 起點分布、資料分布02
+
+ Z $Z$ 、pZ $p_Z$ ​、pt∣Z $p_{t\mid Z}$ ​輔助變數、其分布、給定 Z $Z$ 的條件路徑02
+
+ Lt $\mathcal L_t$ ​、Ltz $\mathcal L^z_t$ z​、Ltθ $\mathcal L^\theta_t$ θ​generator、給定 Z=z $Z=z$ 的條件 generator、模型的 generator02
+
+ Gt $G_t$ ​、X~t $\tilde X_t$ t​輔助過程（本文為分支指標）、擴充狀態 (Xt,Gt) $(X_t,G_t)$ ​,Gt​)02；05 具體化
+
+ D(a,b) $D(a,b)$ Bregman divergence；第一槽為條件目標，第二槽為模型輸出02
+
+ H $H$ 、FH $F_H$ ​、SH $S_H$ ​、h $h$ hazard 分布、CDF、survival function 1−FH $1-F_H$ ​、hazard rate03
+
+ T1,…,Tn $T_1,\dots,T_n$ ​,…,Tn​i.i.d. 事件時間（不是森林 T $\mathcal T$ ）03
+
+ R $R$ 、Vt $V_t$ ​、Wt $W_t$ ​剩餘事件數、下一事件時刻、等待時間 Vt−t $V_t-t$ ​−t03
+
+ Nt $N_t$ ​、nt $n_t$ ​、zc $z_c$ ​、hinc $h_{\text{inc}}$ ​計數過程已發生的事件數及其值、總事件數、「加 1」事件的 hazard rate（論文 App. B 把計數寫成 Xt $X_t$ ​，本頁改名）03
+
+ E $E$ 、ℓ0 $\ell_0$ ​、ℓ1 $\ell_1$ ​單一元素的空間、x0 $x_0$ ​ 與 x1 $x_1$ ​ 的長度04
+
+ ø、X1+ø $X_1^{+\text{ø}}$ +ø​、L1+ø $L_1^{+\text{ø}}$ +ø​待刪除元素、插入待刪除元素後的 t=1 $t=1$ 列表與其長度04
+
+ T $\mathcal T$ 、wi $w_i$ ​、A $A$ 、ai $a_i$ ​有序平面樹森林、節點 ni $n_i$ ​ 子樹的葉數、錨點集合、節點 ni $n_i$ ​ 的錨點04
+
+ gt=(τt,bt) $g_t=(\tau_t,b_t)$ ​=(τt​,bt​)、↑、↓分支指標：樹編號與由根往下的路徑（↑ 第一個子節點、↓ 第二個）05
+
+ Hsplit $H_{\text{split}}$ ​、Fsplit $F_{\text{split}}$ ​、hsplit $h_{\text{split}}$ ​、hdel $h_{\text{del}}$ ​分裂 hazard 分布、其 CDF、hazard rate；刪除 hazard rate05
+
+ σ $\sigma$ C2 布朗橋的擴散係數（本頁設定）05
+
+ K $K$ 、⟨⋅,⋅⟩ $\langle\cdot,\cdot\rangle$ 線性參數化 Ltf=⟨Kf,Ft⟩ $\mathcal L_tf=\langle Kf,F_t\rangle$ ​f=⟨Kf,Ft​⟩ 中作用在 f $f$ 上的線性算子與內積06
+
+ Rt(x) $R_t(x)$ ​(x)、ρt(x) $\rho_t(x)$ ​(x)、Ftbase(x) $F^{\text{base}}_t(x)$ base​(x)分裂數、刪除機率、base 參數；條件版加上標 Z,Gt $Z,G_t$ ​，模型版加上標 θ $\theta$ 06
+
+ Dt,Xt,ibase $D^{\text{base}}_{t,X_t,i}$ ​,ibase​第 i $i$ 個元素 base 項的 Bregman divergence06
+
+ μzc∣nt $\mu_{z_c\mid n_t}$ ​∣nt​​、Rˉt(nt) $\bar R_t(n_t)$ t​(nt​)總計數的後驗平均 E[Zc∣Nt=nt] $\mathbb E[Z_c\mid N_t=n_t]$ ​∣Nt​=nt​]、邊際剩餘數 μzc∣nt−nt $\mu_{z_c\mid n_t}-n_t$ ​∣nt​​−nt​07
+
+ θOU $\theta_{\text{OU}}$ ​、vt $v_t$ ​OU 過程的均值回復率與瞬時變異數08
+
+ 03 · Hazard 分布
+
+ Hazard 分布決定分裂與刪除在何時發生
+
+ 一棵樹在生成過程中要發生的分裂次數是一個計數；論文先在單一計數上建立工具，再把它放到樹的每條分支上（App. B 開頭）。
+
+ 設事件時間的分布 H $H$ 支撐在 [0,1] $[0,1]$ ，CDF 為 FH $F_H$ ​，survival function 為 SH=1−FH $S_H=1-F_H$ ​=1−FH​。hazard rate 定義為 h(t)=fH(t)/(1−FH(t)) $h(t)=f_H(t)/(1-F_H(t))$ ​(t)/(1−FH​(t))：在 t $t$ 之前尚未發生的條件下，事件在 t $t$ 附近單位時間內發生的機率。由 SH′=−hSH $S_H'=-hS_H$ ′​=−hSH​ 積分得 ∫0th(s) ds=−log⁡(1−FH(t)) $\int_0^th(s)\,ds=-\log(1-F_H(t))$ t​h(s)ds=−log(1−FH​(t))。論文寫道：非負的 h $h$ 只要滿足 ∫01h(t) dt=∞ $\int_0^1h(t)\,dt=\infty$ 1​h(t)dt=∞，就給出一個支撐在 [0,1] $[0,1]$ 、在 t=1 $t=1$ 沒有點質量（atom）的 hazard 分布，所以事件必然在 t=1 $t=1$ 前發生（App. B.1.1，這是充分條件）。反方向也成立：SH(1)=exp⁡ ⁣(−∫01h) $S_H(1)=\exp\!\big(-\int_0^1h\big)$ ​(1)=exp(−∫01​h)，所以 SH(1)=0 $S_H(1)=0$ ​(1)=0 也蘊含 ∫01h=∞ $\int_0^1h=\infty$ 1​h=∞ 本頁推導。
+
+ 論文使用的 hazard 都是 Beta(1,b) $(1,b)$ 分布，有時縮放到 [0,c] $[0,c]$ 。此時 S(t)=(1−t/c)b $S(t)=(1-t/c)^b$ 、h(t)=b/(c−t) $h(t)=b/(c-t)$ 本頁推導。QM9 的分裂 hazard 是 Beta(1,3/2) $(1,3/2)$ ，h(t)=1.5/(1−t) $h(t)=1.5/(1-t)$ ；U(0,1) $U(0,1)$ 的 h(t)=1/(1−t) $h(t)=1/(1-t)$ 。兩者在 t→1 $t\to1$ 發散，積分為無窮大，符合上面的條件。
+
+ 從 i.i.d. 事件時間到計數 CTMC
+
+ 設 n $n$ 個事件時間 T1,…,Tn $T_1,\dots,T_n$ ​,…,Tn​ 獨立同分布於 H $H$ ，Nt=∑i1{Ti≤t} $N_t=\sum_i\mathbb 1\{T_i\le t\}$ ​=∑i​1{Ti​≤t} 是到時間 t $t$ 已發生的事件數，其值記為 nt $n_t$ ​（論文 App. B 寫 Xt $X_t$ ​；本頁改名，以免與元素列表 Xt $X_t$ ​ 混淆）。每個事件獨立地以機率 FH(t) $F_H(t)$ ​(t) 已發生，所以 Nt∼Binomial(n,FH(t)) $N_t\sim\mathrm{Binomial}(n,F_H(t))$ ​∼Binomial(n,FH​(t)) 本頁推導。
+
+ Lemma B.1.1：令剩餘數 R=n−nt $R=n-n_t$ ​，則 P[Nt+δ=nt+1∣Nt=nt]=R h(t) δ+o(δ) $P[N_{t+\delta}=n_t+1\mid N_t=n_t]=R\,h(t)\,\delta+o(\delta)$ ​=nt​+1∣Nt​=nt​]=Rh(t)δ+o(δ)。證明分兩行：單一尚未發生的事件在 (t,t+δ] $(t,t+\delta]$ 發生的機率為 pδ=1−S(t+δ)/S(t)=h(t)δ+o(δ) $p_\delta=1-S(t+\delta)/S(t)=h(t)\delta+o(\delta)$ ​=1−S(t+δ)/S(t)=h(t)δ+o(δ)；R $R$ 個中恰好一個發生的機率為 Rpδ(1−pδ)R−1=Rh(t)δ+o(δ) $Rp_\delta(1-p_\delta)^{R-1}=Rh(t)\delta+o(\delta)$ ​(1−pδ​)R−1=Rh(t)δ+o(δ)。Cor. B.1.2 因此說：i.i.d. 事件時間的計數就是一個連續時間馬可夫鏈（CTMC），加 1 的速率等於「剩餘次數 × hazard rate」。給定總事件數 zc $z_c$ ​，條件 CTMC 寫成
+
+ Qtzc(nt+1∣nt)=(zc−nt) hinc(t) 1{nt<zc} $Q^{z_c}_t(n_t+1\mid n_t)=(z_c-n_t)\,h_{\text{inc}}(t)\,\mathbb 1\{n_t\lt z_c\}$ zc​​(nt​+1∣nt​)=(zc​−nt​)hinc​(t)1{nt​<zc​}
+App. B.1.1
+
+ hinc $h_{\text{inc}}$ ​ 是「加 1」（increment）事件的 hazard rate；第 5 節把它搬到樹上時改名為 hsplit $h_{\text{split}}$ ​。速率正比於剩餘次數，所以剩 R $R$ 個事件時加 1 的速率是 Rh(t) $Rh(t)$ ，計數幾乎必然在 t=1 $t=1$ 停在 zc $z_c$ ​。
+
+ 下一事件時刻的閉式 quantile
+
+ 抽樣時需要「下一事件何時發生」。Thm B.1.3：已知 t $t$ 時剩 R $R$ 個事件，下一事件時刻 Vt $V_t$ ​ 滿足 P(Vt≥y)=(SH(y)/SH(t))R $P(V_t\ge y)=\big(S_H(y)/S_H(t)\big)^R$ ​≥y)=(SH​(y)/SH​(t))R（論文證明中間一行漏了 R $R$ 次方，結論正確），因此
+
+ Vt=FH−1 ⁣(1−SH(t) (1−U)1/R),Wt=Vt−t,U∼Unif(0,1) $V_t=F_H^{-1}\!\Big(1-S_H(t)\,(1-U)^{1/R}\Big),\qquad W_t=V_t-t,\qquad U\sim\mathrm{Unif}(0,1)$ ​=FH−1​(1−SH​(t)(1−U)1/R),Wt​=Vt​−t,U∼Unif(0,1)
+Thm B.1.3、Cor. B.1.4
+
+ 代入 Beta(1,b) $(1,b)$ 縮放到 [0,c] $[0,c]$ 的 F−1(u)=c(1−(1−u)1/b) $F^{-1}(u)=c\big(1-(1-u)^{1/b}\big)$ (u)=c(1−(1−u)1/b)，得到 Vt=c−(c−t)(1−U)1/(bR) $V_t=c-(c-t)(1-U)^{1/(bR)}$ ​=c−(c−t)(1−U)1/(bR)，期望 E[Vt]=t+c−tbR+1 $\mathbb E[V_t]=t+\frac{c-t}{bR+1}$ ​]=t+bR+1c−t​，中位數 c−(c−t) 2−1/(bR) $c-(c-t)\,2^{-1/(bR)}$ 本頁推導。例如 Beta(1,3/2) $(1,3/2)$ 、R=3 $R=3$ 、t=0.5 $t=0.5$ ：h(0.5)=3 $h(0.5)=3$ ，E[Vt]=0.5+0.5/5.5=0.591 $\mathbb E[V_t]=0.5+0.5/5.5=0.591$ ​]=0.5+0.5/5.5=0.591，中位數 0.571。
+
+ 刪除是同一個工具的特例。刪除流（App. B.2）的狀態只有「存在」與「已刪除」兩個，速率 Qtzd(1∣0)=zd hdel(t) $Q^{z_d}_t(1\mid 0)=z_d\,h_{\text{del}}(t)$ zd​​(1∣0)=zd​hdel​(t)，zd∈{0,1} $z_d\in\{0,1\}$ ​∈{0,1} 表示這個元素是否要被刪除。Remark B.2.1 指出它等於計數流剩 1 或 0 個事件的情形，所以刪除時刻就是上式取 R=1 $R=1$ 。在 U(0,1) $U(0,1)$ 刪除 hazard 下，Vt=t+(1−t)U $V_t=t+(1-t)U$ ​=t+(1−t)U，即 Vt∼U(t,1) $V_t\sim U(t,1)$ ​∼U(t,1) 本頁推導。
+
+ C1 比較兩種抽法：用 Thm B.1.3 的 quantile 直接抽，以及抽 R $R$ 個條件於「尚未發生」的事件時間再取最小值。兩者應給出同一個分布。
+
+ C1分裂等待時間：i.i.d. 事件時間與閉式 quantile
+
+ 選 hazard、剩餘事件數 R 與目前時間 t。右圖兩組直方圖與粗線（閉式密度）應重合。
+
+ HAZARD 分布
+U(0,1)Beta(1, 3/2)Beta(1, 2)Beta(1, 2) [0, 0.95]
+
+ 剩餘事件數 R3
+
+ 目前時間 t0.50
+
+ 重新抽樣
+
+ S(t) 與 F(t)
+
+ hazard rate h(t)
+
+ 下一事件時刻 Vt 的分布（2000 個樣本）
+
+ Thm B.1.3 quantile 抽樣R 個條件時間取最小（階梯線）閉式密度
+
+ h(t) = 3.0000 · S(t) = 0.3536
+E[V] = 0.5909 · 中位數 = 0.5714
+MC 平均：quantile 0.5887 · R 個取最小 0.5922
+
+ MC 平均與閉式相差約 0.002，屬 2000 個樣本的取樣誤差。
+
+ 讀數由本頁依 Thm B.1.3 即時計算；Beta(1, b) 的閉式為本頁推導。四個 hazard 對應論文設定：U(0,1)（QM9 刪除）、Beta(1, 3/2)（QM9 分裂）、Beta(1, 2)（抗體分裂）、Beta(1, 2) 縮放到 [0, 0.95]（La Proteina）。亂數為固定 seed 的 mulberry32。
+
+ 可以觀察到四件事：R 越大，下一事件越早；兩組直方圖與閉式密度重合，這就是 Thm B.1.3；t 接近支撐終點時等待時間縮短，h $h$ 發散；選 U(0,1) 且 R = 1 時，Vt $V_t$ ​ 在 [t,1] $[t,1]$ 上均勻，這正是刪除的情形。
+
+ 延伸閱讀：連續時間離散擴散（CTMC）與其採樣器
+
+ 04 · 森林 Z
+
+ 輔助變數 Z 用一片二元樹森林連接 x₀ 與 x₁
+
+ 狀態是可變長度的有序列表，每個元素屬於空間 E $E$ （離散 token、Rn $\mathbb R^n$ 中的座標、旋轉等）。資料 x1∼q $x_1\sim q$ ​∼q 的長度為 ℓ1 $\ell_1$ ​，起點 x0∼p $x_0\sim p$ ​∼p 的長度為 ℓ0 $\ell_0$ ​，兩者不必相等。Branching Flows 的輔助變數 Z $Z$ 要說明：每個起點元素經由哪些分裂與刪除，變成哪些資料元素（§3.1）。
+
+ 待刪除元素：在 X1 $X_1$ ​ 中插入一些標記為 ø 的元素，得到 X1+ø $X_1^{+\text{ø}}$ +ø​，長度記為 L1+ø $L_1^{+\text{ø}}$ +ø​。要求 L1+ø>L0 $L_1^{+\text{ø}}\gt L_0$ +ø​>L0​（條件 1）。這些元素會在 t<1 $t\lt1$ 時被刪除，所以不出現在最終樣本中。（App. A.2 寫成非嚴格的 ℓ1≥ℓ0 $\ell_1\ge\ell_0$ ​≥ℓ0​，本頁以 §3.1 的嚴格不等式為準。）
+
+ 森林 T=(T1,…,TL0) $\mathcal T=(\mathcal T_1,\dots,\mathcal T_{L_0})$ ​,…,TL0​​)：一組有序、帶標籤的二元有根平面樹。樹 Ti $\mathcal T_i$ ​ 的根對應 X0(i) $X_0^{(i)}$ (i)​；X1+ø $X_1^{+\text{ø}}$ +ø​ 的每個元素對應一片葉，平面樹的葉序與 X1+ø $X_1^{+\text{ø}}$ +ø​ 的順序一致。待刪除元素的葉標為 deleted，其餘節點標為 surviving。節點 ni $n_i$ ​ 的子樹有 wi $w_i$ ​ 片葉。
+
+ 錨點 A $A$ ：每個節點一個 E $E$ 中的值 ai $a_i$ ​。surviving 葉的錨點必須等於對應的 X1+ø $X_1^{+\text{ø}}$ +ø​ 元素（條件 2）；內部節點的錨點沒有限制，例如取子孫元素的重心。
+
+ 抽樣順序是 X1∼q $X_1\sim q$ ​∼q → X0∣X1 $X_0\mid X_1$ ​∣X1​ → X1+ø∣X1,X0 $X_1^{+\text{ø}}\mid X_1,X_0$ +ø​∣X1​,X0​ → T∣X1+ø,X0 $\mathcal T\mid X_1^{+\text{ø}},X_0$ +ø​,X0​ → A∣X1+ø,X0,T $A\mid X_1^{+\text{ø}},X_0,\mathcal T$ +ø​,X0​,T，最後令
+
+ Z:=(X1+ø, X0, T, A) $Z:=\big(X_1^{+\text{ø}},\,X_0,\,\mathcal T,\,A\big)$ +ø​,X0​,T,A)
+§3.1
+
+ 所以 Z $Z$ 由四項組成：插入待刪除元素後的資料、起點、森林與錨點。因為 T $\mathcal T$ 標記了哪些葉是 deleted，丟掉這些葉就還原 X1 $X_1$ ​，所以 X1 $X_1$ ​ 可由 Z $Z$ 還原。
+
+ wi $w_i$ ​ 必須是子樹的葉數。論文 §3.1 的措辭是「number of descendants (including surviving and deleted)」，但 §3.2 用 wi−1 $w_i-1$ ​−1 當剩餘分裂數；一棵有 w $w$ 片葉的二元樹恰有 w−1 $w-1$ 個內部節點，每個內部節點對應一次分裂，所以只有葉數能使 wi−1 $w_i-1$ ​−1 正確 本頁推導。若數子孫節點，下圖節點 8 會得到 4 而不是 3。
+
+ 下圖是論文 Fig. 2 的森林：x1 $x_1$ ​ 有 4 個元素，x0 $x_0$ ​ 有 2 個元素，另有 1 個待刪除元素 x1+(2)ø $x_1^{+(2)\text{ø}}$ +(2)ø​。點選一片葉可看到它到根的路徑。
+
+ FIG. 2Fig. 2 的森林：葉、節點與剩餘分裂數
+
+ 點選或以方向鍵選一片葉（Enter 確認）。路徑上每個內部節點的 w − 1 就是元素經過該節點前還要分裂的次數。
+
+ 尚未選取葉。
+
+ 樹的結構照論文 Fig. 2：T=((x1+(1),x1+(2)ø),(x1+(3),(x1+(4),x1+(5)))) $\mathcal T=((x_1^{+(1)},x_1^{+(2)\text{ø}}),(x_1^{+(3)},(x_1^{+(4)},x_1^{+(5)})))$ +(1)​,x1+(2)ø​),(x1+(3)​,(x1+(4)​,x1+(5)​)))。縱向位置是樹高，不是時間。
+
+ 論文實際使用的方案（App. A、F.2）
+
+ 項目方案
+
+ X0 $X_0$ ​（A.1）每個元素獨立抽自 base 分布：離散用 mask token、連續用標準等向高斯、旋轉用 SO(3) 均勻；長度 1+Poisson(λ) $1+\mathrm{Poisson}(\lambda)$ ，多數情形 λ=0 $\lambda=0$ ，即從單一元素開始
+
+ 待刪除元素（A.2）複製某個 X1 $X_1$ ​ 元素的狀態，插在該元素任一側；數量為 Poisson(max⁡(ℓ0,ℓ1)dr−ℓ1) $\mathrm{Poisson}(\max(\ell_0,\ell_1)d_r-\ell_1)$ ​,ℓ1​)dr​−ℓ1​)，dr≥1 $d_r\ge1$ ​≥1；或在 ℓ0=1 $\ell_0=1$ ​=1 時每個 X1 $X_1$ ​ 元素都複製一份
+
+ 森林（A.3）反向合併（backward coalescence）：從 X1+ø $X_1^{+\text{ø}}$ +ø​ 開始，均勻選一對相鄰元素合併成一個節點，直到剩 ℓ0 $\ell_0$ ​ 個，依序成為各樹的根
+
+ 錨點（A.4）Rn $\mathbb R^n$ ：兩子錨點依子孫數加權平均；流形：依子孫數加權的測地線內插；離散：所有內部錨點設為 mask token
+
+ F.2 另外比較兩種合併策略：Rich-get-richer，相鄰對 (i,i+1) $(i,i+1)$ 以正比於 (wi+wi+1)α $(w_i+w_{i+1})^\alpha$ ​+wi+1​)α 的機率被選，α=1 $\alpha=1$ ；Proximity-weighted，選錨點距離最小的相鄰對，平手時在小容差帶內隨機。另一種錨點選擇是依子孫數加權、隨機複製一個子節點的錨點（Fig. 13 的「Anchor: Random child」）。資料有組別時（例如蛋白質的不同鏈），不同組的元素不可合併，被固定元素隔開的元素也屬於不同組（App. A、F.4）。C2 的進階選項可以切換這三種合併策略與兩種錨點。
+
+ 05 · 條件路徑
+
+ 條件路徑沿樹演化，在分叉處原地複製
+
+ 給定 Z $Z$ ，條件路徑要指定四件事（§3.2）：
+
+ 沿分支演化：兩次事件之間，每個元素依 base generator 獨立演化，被引導到它所在分支「前方節點」的錨點 ai $a_i$ ​；若一直走到 t=1 $t=1$ ，就會停在 ai $a_i$ ​。base generator 可以是 GM 中任何逐元素的條件過程（drift、diffusion、jump）。
+
+ 分裂：元素被兩個相鄰的複本取代，兩個複本各自進入一條子分支。
+
+ 分裂速率：分裂 hazard 分布 Hsplit $H_{\text{split}}$ ​ 的 CDF 記為 Fsplit $F_{\text{split}}$ ​、hazard rate 記為 hsplit $h_{\text{split}}$ ​（即第 3 節的 hinc $h_{\text{inc}}$ ​）。前方節點的子樹有 wi $w_i$ ​ 片葉時，還剩 wi−1 $w_i-1$ ​−1 次分裂，元素的分裂速率是 (wi−1) hsplit(t) $(w_i-1)\,h_{\text{split}}(t)$ ​−1)hsplit​(t)。
+
+ 刪除速率：刪除 hazard 的 hazard rate 為 hdel $h_{\text{del}}$ ​。只有通往 deleted 葉的分支上速率為 hdel(t) $h_{\text{del}}(t)$ ​(t)；通往內部節點與 surviving 葉的分支上速率為 0。
+
+ 分裂後，兩條子分支的剩餘分裂數是 (wL−1)+(wR−1)=w−2 $(w_L-1)+(w_R-1)=w-2$ ​−1)+(wR​−1)=w−2，比分裂前恰好少 1 本頁推導。因此整片森林的總分裂速率等於 hsplit(t) $h_{\text{split}}(t)$ ​(t) 乘上尚未發生的分裂數；由 Lemma B.1.1，到時間 t $t$ 已發生的分裂數服從 Binomial(L1+ø−L0, Fsplit(t)) $\mathrm{Binomial}(L_1^{+\text{ø}}-L_0,\,F_{\text{split}}(t))$ +ø​−L0​,Fsplit​(t))，期望為 (L1+ø−L0)Fsplit(t) $(L_1^{+\text{ø}}-L_0)F_{\text{split}}(t)$ +ø​−L0​)Fsplit​(t) 本頁推導。hazard 保證所有事件在 t=1 $t=1$ 前用完，surviving 葉的錨點又等於 x1 $x_1$ ​ 的元素，所以條件路徑以機率 1 從 x0 $x_0$ ​ 走到 x1 $x_1$ ​（§3.2）。
+
+ 分裂時新元素的值來自原地精確複製：兩個相鄰複本的值相同，之後各走一條子分支，被引導到各自子節點的錨點。所以模型沒有「插入分布」要學。這是與 Transdimensional Jump Diffusion（TDJ）的主要差別。在 QM9 上 Branching Flows 優於 TDJ，作者推測（§7「We suspect」）兩個原因：(a) TDJ 新增元素的位置在條件過程中耦合到某個資料元素，推論時的邊際分布是可能無限多個高斯的混合，難以近似；而分裂在給定 Xt $X_t$ ​ 下與 X1 $X_1$ ​ 無關。(b) TDJ 把離散的原子類型轉成連續向量，在其他情境中這種做法不如離散的擴散模型。
+
+ 分支指標
+
+ 只看狀態無法知道元素位於哪一條分支上，因此條件過程對 Xt $X_t$ ​ 本身不是馬可夫過程。論文把狀態擴充為 X~t=(Xt,Gt) $\tilde X_t=(X_t,G_t)$ t​=(Xt​,Gt​)，每個元素帶一個分支指標 gt(i)=(τt(i),bt(i)) $g^{(i)}_t=(\tau^{(i)}_t,b^{(i)}_t)$ (i)​=(τt(i)​,bt(i)​)，以「前方節點」識別分支：τ $\tau$ 是樹編號，b $b$ 是由根往下的子節點序列，↑ 表示第一個子節點、↓ 表示第二個。(τ=k,b=⟨⟩) $(\tau=k,b=\langle\rangle)$ 表示元素在第 k $k$ 棵樹根的分支上，⟨↑↑↓⟩ $\langle\uparrow\uparrow\downarrow\rangle$ 表示根的第一子的第一子的第二子。分裂運算 spliti $\mathrm{split}_i$ ​ 把第 i $i$ 個元素換成兩個複本，分支指標分別附加 ↑ 與 ↓；刪除運算 deli $\mathrm{del}_i$ ​ 移除第 i $i$ 個元素（App. C）。
+
+ 條件路徑的抽樣
+
+ 給定 Z $Z$ 時，各元素沿分支獨立演化，但分支結構使時間 t $t$ 的元素值彼此相依：同一次分裂產生的兩個元素在分裂時刻的值相同。所以不能像一般 flow matching 那樣逐元素獨立地抽 Xt $X_t$ ​。論文的做法是遞迴（§3.3）：從根出發，用 Cor. B.1.4 或 Remark B.2.1 抽下一次分裂或刪除的等待時間；再用逐元素的橋抽樣器 p(x~v(k)∣x~s(k),ak) $p(\tilde x^{(k)}_v\mid\tilde x^{(k)}_s,a_k)$ v(k)​∣x~s(k)​,ak​)（s<v $s\lt v$ ，ak $a_k$ ​ 為前方節點的錨點）抽下一事件時刻（或目標時刻 t $t$ ）的值；在分裂處複製後對兩條子分支遞迴。每片葉對應一條到根的路徑，複雜度與一般 GM 的逐元素分解相同，為 O(L1+ø) $O(L_1^{+\text{ø}})$ +ø​)。
+
+ C2 以一維的布朗橋實作這個遞迴 本頁設定。base 用常數擴散係數 σ $\sigma$ 的布朗橋，對應 Fig. 13 消融「Process: Brownian Motion」的精神，不是論文預設的 OU 過程。從 (τ,x) $(\tau,x)$ 朝 t=1 $t=1$ 的錨點 a $a$ ，轉移分布為標準結果 本頁推導：
+
+ xu∣xτ∼N ⁣(x+u−τ1−τ(a−x), σ2(u−τ)(1−u)1−τ) $x_u\mid x_\tau\sim\mathcal N\!\Big(x+\tfrac{u-\tau}{1-\tau}(a-x),\ \sigma^2\tfrac{(u-\tau)(1-u)}{1-\tau}\Big)$ ​∣xτ​∼N(x+1−τu−τ​(a−x), σ21−τ(u−τ)(1−u)​)
+布朗橋
+
+ C2Fig. 2 森林上的條件路徑
+
+ 拖動 t 或按「播放」。每次分裂都是同一個值的兩個複本；刪除只發生在通往待刪除葉（ø）的分支上。
+
+ 時間 t0.500
+
+ 布朗橋 σ0.50
+
+ 分裂 HAZARD
+Beta(1, 3/2)U(0,1)
+
+ 播放t − 0.05t + 0.05重新抽樣
+
+ 樹 1樹 2刪除● 分裂點　■ x₀　◇ 內部錨點
+
+ 森林（目前被元素佔據的分支加粗）
+
+ 已發生的分裂數
+
+ 階梯線：本次樣本；點線：200 個樣本的平均；粗線：期望 (5 − L₀)F(t)。單一樣本是一條隨機階梯，不會貼合期望；200 個樣本的平均才會接近期望曲線。
+
+ t = 0.500 · Lt = 4 · 已分裂 2 次 · 已刪除 0 個
+
+ 時間 t 的元素（點選一列，主圖會畫出它到錨點的點線）i值 x
+1−1.002
+2−0.705
+3−0.411
+40.024
+
+ 進階：樹的選擇與條件目標（讀完第 6 節再展開）
+
+ 樹Fig. 2 的樹均勻相鄰合併（A.3）Rich-get-richer（α = 1）Proximity weighted
+
+ 起點元素數 L₀
+1234
+
+ 內部錨點
+加權平均隨機子節點
+
+ 顯示條件目標欄
+
+ Proximity weighted 在平手時取最左的一對（論文為容差帶內隨機，本頁簡化）。Fig. 2 的樹只有 2 棵；選 Fig. 2 時 L₀ 固定為 2。
+
+ 本頁設定：一維連續元素；x₁ = (−1.4, −0.4, 0.6, 1.5)；待刪除元素複製 x₁⁽²⁾ = −0.4，插在它左側（A.2）；x₀ 的元素抽自 N(0, 1)；base 為擴散係數 σ 的布朗橋，不是論文預設的 OU；刪除 hazard 固定為 U(0,1)（QM9 預設）；時間格點 1/200。條件路徑由本頁依 §3.3 的遞迴即時抽樣。
+
+ t = 0.50，4 個元素
+
+ 可以觀察到：每次分裂都是同一值的兩個複本，之後各自走向不同錨點；無論 seed，t=1 $t=1$ 時恰為 4 個元素且等於 x1 $x_1$ ​；待刪除元素的分支在其隨機刪除時刻 V∼U(s,1) $V\sim U(s,1)$ （s $s$ 為父節點的分裂時刻）結束，該時刻嚴格早於 t=1 $t=1$ ；Beta(1, 3/2) 的分裂比 U(0,1) 早，因為它的 F $F$ 較大；σ=0 $\sigma=0$ 時路徑是朝錨點的折線，加大 σ $\sigma$ 只改變值，不改變事件時間。
+
+ 延伸閱讀：Branching Flows 的核心構造：森林 Z、錨點與條件路徑
+
+ 06 · 損失
+
+ 模型輸出三組逐元素的量，損失是三個 Bregman divergence 之和
+
+ 狀態空間是所有長度的列表的聯集 S=⨆n≥1En $S=\bigsqcup_{n\ge1}E^n$ ​En。分裂與刪除都是跳躍，跳躍 kernel 寫成（App. E.2）
+
+ Qt(dy;x)=  ∑ihsplit(t) Rt,i(x) δspliti(x)(dy)+∑ihdel(t) ρt,i(x) δdeli(x)(dy) $\begin{aligned}Q_t(dy;x)=\;&\sum_i h_{\text{split}}(t)\,R_{t,i}(x)\,\delta_{\mathrm{split}_i(x)}(dy)\\&+\sum_i h_{\text{del}}(t)\,\rho_{t,i}(x)\,\delta_{\mathrm{del}_i(x)}(dy)\end{aligned}$ ​(dy;x)=​i∑​hsplit​(t)Rt,i​(x)δspliti​(x)​(dy)+i∑​hdel​(t)ρt,i​(x)δdeli​(x)​(dy)​
+App. E.2
+
+ Rt,i(x) $R_{t,i}(x)$ ​(x) 是第 i $i$ 個元素的分裂數參數，ρt,i(x) $\rho_{t,i}(x)$ ​(x) 是刪除機率參數；長度 n=1 $n=1$ 時刪除機率必須為 0，以免產生空列表。令 Ksplitf=(f(spliti(x))−f(x))i=1n $K^{\text{split}}f=(f(\mathrm{split}_i(x))-f(x))_{i=1}^n$ f=(f(spliti​(x))−f(x))i=1n​、Kdelf=(f(deli(x))−f(x))i=1n $K^{\text{del}}f=(f(\mathrm{del}_i(x))-f(x))_{i=1}^n$ f=(f(deli​(x))−f(x))i=1n​，並定義帶權內積 ⟨v,w⟩t,nsplit=hsplit(t)⟨v,w⟩Rn $\langle v,w\rangle^{\text{split}}_{t,n}=h_{\text{split}}(t)\langle v,w\rangle_{\mathbb R^n}$ split​=hsplit​(t)⟨v,w⟩Rn​、⟨v,w⟩t,ndel=hdel(t)⟨v,w⟩Rn $\langle v,w\rangle^{\text{del}}_{t,n}=h_{\text{del}}(t)\langle v,w\rangle_{\mathbb R^n}$ del​=hdel​(t)⟨v,w⟩Rn​，加上 base 過程自己的部分，generator 寫成
+
+ Ltbranchf(x)=  ⟨Kt,nsplitf(x), Rt(x)⟩t,nsplit+⟨Kt,ndelf(x), ρt(x)⟩t,ndel+⟨Kt,nbasef(x), Ftbase(x)⟩t,xbase $\begin{aligned}\mathcal L^{\text{branch}}_tf(x)=\;&\langle K^{\text{split}}_{t,n}f(x),\,R_t(x)\rangle^{\text{split}}_{t,n}\\&+\langle K^{\text{del}}_{t,n}f(x),\,\rho_t(x)\rangle^{\text{del}}_{t,n}\\&+\langle K^{\text{base}}_{t,n}f(x),\,F^{\text{base}}_t(x)\rangle^{\text{base}}_{t,x}\end{aligned}$ branch​f(x)=​⟨Kt,nsplit​f(x),Rt​(x)⟩t,nsplit​+⟨Kt,ndel​f(x),ρt​(x)⟩t,ndel​+⟨Kt,nbase​f(x),Ftbase​(x)⟩t,xbase​​
+App. E.2
+
+ 這個式子的意義是：generator 對參數 (R,ρ,Fbase) $(R,\rho,F^{\text{base}})$ ) 是線性的，形式為 Ltf=⟨Kf,Ft⟩ $\mathcal L_tf=\langle Kf,F_t\rangle$ ​f=⟨Kf,Ft​⟩。GM 的線性參數化正是 Bregman 回歸成立的前提。論文只考慮 hsplit(t)>0 $h_{\text{split}}(t)\gt0$ ​(t)>0、hdel(t)>0 $h_{\text{del}}(t)\gt0$ ​(t)>0 的時刻；hazard 為 0 時速率已知為 0，沒有東西要學。
+
+ 模型輸入 Xt $X_t$ ​，對每個元素輸出三組量：Rt,iθ∈(0,∞) $R^\theta_{t,i}\in(0,\infty)$ θ​∈(0,∞) 預測到 t=1 $t=1$ 前還會分裂的次數；ρt,iθ∈(0,1) $\rho^\theta_{t,i}\in(0,1)$ θ​∈(0,1) 預測到 t=1 $t=1$ 前被刪除的機率；Ft,iθ,base $F^{\theta,\text{base}}_{t,i}$ θ,base​ 是 base 過程的參數。對應的條件目標由 Z $Z$ 與 Gt $G_t$ ​ 讀出：Rt,iZ,Gt $R^{Z,G_t}_{t,i}$ Z,Gt​​ 是第 i $i$ 個元素前方的剩餘分裂數（論文稱 number of split increments ahead，即前方節點的 w−1 $w-1$ ）；ρt,iZ,Gt∈{0,1} $\rho^{Z,G_t}_{t,i}\in\{0,1\}$ Z,Gt​​∈{0,1} 表示它是否將被刪除；base 的目標是該元素所在分支前方節點的錨點，在內部分支上不是 x1 $x_1$ ​（§3.4）。損失是三個 Bregman divergence 之和：
+
+ LCBF(θ)=Et,Z,(Xt,Gt)[∑i=1Lt(Rt,iθ−Rt,iZ,Gtlog⁡Rt,iθ)−∑i=1Lt[ρt,iZ,Gtlog⁡ρt,iθ+(1−ρt,iZ,Gt)log⁡(1−ρt,iθ)]+∑i=1LtDt,Xt,ibase(Ft,iZ,Gt,base,Ft,iθ,base)] $\begin{aligned}\mathcal L_{\text{CBF}}(\theta)=\mathbb E_{t,Z,(X_t,G_t)}\Big[&\sum_{i=1}^{L_t}\big(R^\theta_{t,i}-R^{Z,G_t}_{t,i}\log R^\theta_{t,i}\big)\\&-\sum_{i=1}^{L_t}\big[\rho^{Z,G_t}_{t,i}\log\rho^\theta_{t,i}\\&\qquad\quad+(1-\rho^{Z,G_t}_{t,i})\log(1-\rho^\theta_{t,i})\big]\\&+\sum_{i=1}^{L_t}D^{\text{base}}_{t,X_t,i}\big(F^{Z,G_t,\text{base}}_{t,i},F^{\theta,\text{base}}_{t,i}\big)\Big]\end{aligned}$ ​(θ)=Et,Z,(Xt​,Gt​)​[​i=1∑Lt​​(Rt,iθ​−Rt,iZ,Gt​​logRt,iθ​)−i=1∑Lt​​[ρt,iZ,Gt​​logρt,iθ​+(1−ρt,iZ,Gt​​)log(1−ρt,iθ​)]+i=1∑Lt​​Dt,Xt​,ibase​(Ft,iZ,Gt​,base​,Ft,iθ,base​)]​
+Eq. 1
+
+ Eq. (1) 省略了兩件論文未指明的事：E.2 內積中的 h(t) $h(t)$ 權重是否乘上（論文只說「appropriately scaled」並引 Billera et al. 2025），以及訓練時 t $t$ 的抽樣分布。
+
+ 第一項是 Poisson 型的 Bregman divergence：取 φ(r)=rlog⁡r−r $\varphi(r)=r\log r-r$ ，得 Dφ(a,b)=alog⁡ab−a+b $D_\varphi(a,b)=a\log\frac ab-a+b$ ​(a,b)=alogba​−a+b，去掉不含 b $b$ 的項就是 b−alog⁡b $b-a\log b$ 本頁推導。它也等於 Poisson(b $b$ ) 分布對觀測 a $a$ 的負對數概似去掉常數 log⁡a! $\log a!$ 。第二項是二元交叉熵，即 Bernoulli(ρθ $\rho^\theta$ ) 的負對數概似。第三項 Dt,Xt,ibase $D^{\text{base}}_{t,X_t,i}$ ​,ibase​ 是所選 base 過程自己的 Bregman divergence，論文假設它可逐元素分離（E.4）；例如連續狀態的端點回歸可用平方誤差，離散狀態可用交叉熵 本頁設定：舉例。
+
+ 所以：Rθ $R^\theta$ 用 Poisson 型損失 Rθ−Rlog⁡Rθ $R^\theta-R\log R^\theta$ −RlogRθ，ρθ $\rho^\theta$ 用二元交叉熵，Fθ,base $F^{\theta,\text{base}}$ 用 base 過程的 Bregman，目標是前方節點的錨點。模型輸入只有 Xt $X_t$ ​，不含 Gt $G_t$ ​（§3.4）。論文稱這種參數化為「X1-prediction」：模型預測的是到 t=1 $t=1$ 為止的量，而不是瞬時速率。以 QM9 為例，模型實際輸出端點位置、端點離散狀態的 logits、每個元素到 t=1 $t=1$ 前預期分裂數的 log，以及一個刪除的 binary logit（App. F.1.3）。
+
+ 回到 C2 展開「進階：樹的選擇與條件目標」，可以看到時間 t $t$ 每個元素的分支指標、RZ,G $R^{Z,G}$ 、ρZ,G $\rho^{Z,G}$ 與錨點；表中 ∑iRi $\sum_iR_i$ ​Ri​ 等於尚未發生的分裂數。
+
+ 延伸閱讀：Branching Flows 的損失、設計空間與實驗任務
+
+ 07 · 邊際化
+
+ 模型只看 Xₜ，學到的是條件目標的後驗平均
+
+ 訓練目標用到 Z $Z$ 與 Gt $G_t$ ​，但模型只看 Xt $X_t$ ​。App. E.3 說明這樣訓練出的模型為什麼生成正確的邊際路徑。假設 G $G$ 是離散且有限的集合，GM 的正則條件對邊際過程、(Xt,Gt) $(X_t,G_t)$ ​,Gt​) 的聯合邊際與聯合條件都成立。令 Ltg $\mathcal L^g_t$ g​ 為分支指標固定為 g $g$ 時作用在 Xt $X_t$ ​ 上的 generator，μXtg(A):=pXt,Gt(A×{g}) $\mu^g_{X_t}(A):=p_{X_t,G_t}(A\times\{g\})$ ​g​(A):=pXt​,Gt​​(A×{g})。論文依序證明四個結果：
+
+ Lemma E.3.1：∂t∑g∫f dμXtg=∑g∫Ltgf dμXtg $\partial_t\sum_g\int f\,d\mu^g_{X_t}=\sum_g\int\mathcal L^g_tf\,d\mu^g_{X_t}$ ​∑g​∫fdμXt​g​=∑g​∫Ltg​fdμXt​g​，由聯合過程的 Kolmogorov 前向方程（KFE）得到。
+
+ Thm E.3.2：Ltf(x):=∑gLtgf(x) pGt∣Xt(g∣x) $\mathcal L_tf(x):=\sum_g\mathcal L^g_tf(x)\,p_{G_t\mid X_t}(g\mid x)$ ​f(x):=∑g​Ltg​f(x)pGt​∣Xt​​(g∣x) 解 pt $p_t$ ​ 的 KFE；若 Ltgf=⟨Kf,Ftg⟩V $\mathcal L^g_tf=\langle Kf,F^g_t\rangle_V$ g​f=⟨Kf,Ftg​⟩V​，則 Ft(x)=EGt∣Xt=x[FtGt(x)] $F_t(x)=\mathbb E_{G_t\mid X_t=x}[F^{G_t}_t(x)]$ ​(x)=EGt​∣Xt​=x​[FtGt​​(x)] 線性參數化 Lt $\mathcal L_t$ ​。
+
+ Thm E.3.4：以 Gt $G_t$ ​ 為條件的損失與邊際損失對 θ $\theta$ 的梯度相同，見下式。
+
+ Remark E.3.5：同時對 Z $Z$ 與 Gt $G_t$ ​ 邊際化，梯度仍然不變。
+
+ ∇θ Et,Xt,Gt D(FtGt(Xt),Ftθ(Xt))=∇θ Et,Xt D(Ft(Xt),Ftθ(Xt)) $\nabla_\theta\,\mathbb E_{t,X_t,G_t}\,D\big(F^{G_t}_t(X_t),F^\theta_t(X_t)\big)=\nabla_\theta\,\mathbb E_{t,X_t}\,D\big(F_t(X_t),F^\theta_t(X_t)\big)$ ​Et,Xt​,Gt​​D(FtGt​​(Xt​),Ftθ​(Xt​))=∇θ​Et,Xt​​D(Ft​(Xt​),Ftθ​(Xt​))
+Thm E.3.4
+
+ 論文的理由是「期望在梯度下可與 Bregman divergence 的左槽交換」。具體來說 本頁推導，D(a,b)=φ(a)−φ(b)−⟨a−b,∇φ(b)⟩ $D(a,b)=\varphi(a)-\varphi(b)-\langle a-b,\nabla\varphi(b)\rangle$ 除了 φ(a) $\varphi(a)$ 之外對 a $a$ 是仿射的，而 φ(a) $\varphi(a)$ 不含 θ $\theta$ ，對 θ $\theta$ 的梯度為 0；所以把 a $a$ 換成它的條件期望不改變梯度。E.3 假設 ∣G∣<∞ $|G|\lt\infty$ ，而分支指標是任意長的 ↑／↓ 序列；論文未討論它如何落入這個假設。
+
+ 教學上的結論是：最小化 Eq. (1) 的 Rθ $R^\theta$ 等於條件目標的後驗平均，Rt(x)=E[Rt,iZ,Gt∣Xt=x] $R_t(x)=\mathbb E[R^{Z,G_t}_{t,i}\mid X_t=x]$ ​(x)=E[Rt,iZ,Gt​​∣Xt​=x]；模型學到的分裂速率是 hsplit(t)⋅E[Rt,iZ,Gt∣Xt] $h_{\text{split}}(t)\cdot\mathbb E[R^{Z,G_t}_{t,i}\mid X_t]$ ​(t)⋅E[Rt,iZ,Gt​​∣Xt​]，刪除速率是 hdel(t)⋅P(第 i 個元素將被刪除∣Xt) $h_{\text{del}}(t)\cdot P(\text{第 }i\text{ 個元素將被刪除}\mid X_t)$ ​(t)⋅P(第 i 個元素將被刪除∣Xt​)。這就是「樹被邊際化掉」的確切意思：生成時不需要知道樹。
+
+ Thm E.3.2 與 E.3.4 的證明步驟
+
+ Thm E.3.2：由 Lemma E.3.1，∂t∫f dpt=∑g∫Ltgf dμXtg $\partial_t\int f\,dp_t=\sum_g\int\mathcal L^g_tf\,d\mu^g_{X_t}$ ​∫fdpt​=∑g​∫Ltg​fdμXt​g​。把 μXtg(dx) $\mu^g_{X_t}(dx)$ ​g​(dx) 寫成 pGt∣Xt(g∣x) pt(dx) $p_{G_t\mid X_t}(g\mid x)\,p_t(dx)$ ​∣Xt​​(g∣x)pt​(dx)，交換加總與積分，得 ∂t∫f dpt=∫[∑gLtgf(x) pGt∣Xt(g∣x)]pt(dx)=∫Ltf dpt $\partial_t\int f\,dp_t=\int\big[\sum_g\mathcal L^g_tf(x)\,p_{G_t\mid X_t}(g\mid x)\big]p_t(dx)=\int\mathcal L_tf\,dp_t$ ​∫fdpt​=∫[∑g​Ltg​f(x)pGt​∣Xt​​(g∣x)]pt​(dx)=∫Lt​fdpt​，即 Lt $\mathcal L_t$ ​ 解 pt $p_t$ ​ 的 KFE。線性參數化時，∑g⟨Kf,Ftg⟩ p(g∣x)=⟨Kf,∑gFtg p(g∣x)⟩ $\sum_g\langle Kf,F^g_t\rangle\,p(g\mid x)=\langle Kf,\sum_gF^g_t\,p(g\mid x)\rangle$ ​⟨Kf,Ftg​⟩p(g∣x)=⟨Kf,∑g​Ftg​p(g∣x)⟩，所以參數取條件期望即可。
+
+ Thm E.3.4：EGt∣XtD(FtGt,Ftθ)=E[φ(FtGt)]−φ(Ftθ)−⟨E[FtGt]−Ftθ,∇φ(Ftθ)⟩ $\mathbb E_{G_t\mid X_t}D(F^{G_t}_t,F^\theta_t)=\mathbb E[\varphi(F^{G_t}_t)]-\varphi(F^\theta_t)-\langle\mathbb E[F^{G_t}_t]-F^\theta_t,\nabla\varphi(F^\theta_t)\rangle$ ​∣Xt​​D(FtGt​​,Ftθ​)=E[φ(FtGt​​)]−φ(Ftθ​)−⟨E[FtGt​​]−Ftθ​,∇φ(Ftθ​)⟩。第一項不含 θ $\theta$ ；後兩項只透過 E[FtGt]=Ft $\mathbb E[F^{G_t}_t]=F_t$ Gt​​]=Ft​ 依賴條件目標，因此與 D(Ft,Ftθ) $D(F_t,F^\theta_t)$ ​,Ftθ​) 只差一個不含 θ $\theta$ 的常數，梯度相同。
+
+ 可算的例子：計數流的邊際 generator
+
+ 真正的 Branching Flows 邊際（含連續座標）沒有閉式，但第 3 節的計數流可以完整算出來。一棵樹的分裂總數就是一個計數，所以這是「樹被邊際化」的一維版本。計數流的損失是 Poisson 型 Bregman divergence（Eq. (2)）：
+
+ DR(Rtzc,Rtθ)=Rtθ−Rtzclog⁡Rtθ,Rtzc=zc−nt $D_R\big(R^{z_c}_t,R^\theta_t\big)=R^\theta_t-R^{z_c}_t\log R^\theta_t,\qquad R^{z_c}_t=z_c-n_t$ ​(Rtzc​​,Rtθ​)=Rtθ​−Rtzc​​logRtθ​,Rtzc​​=zc​−nt​
+Eq. 2
+
+ 它在適當縮放的時間相依線性參數化下有效（引 Billera et al. 2025）。若總計數 Zc $Z_c$ ​ 是隨機的，Zc∼pZc $Z_c\sim p_{Z_c}$ ​∼pZc​​，模型只看到 Nt=nt $N_t=n_t$ ​=nt​，不知道 zc $z_c$ ​。對 b $b$ 微分 E[b−alog⁡b] $\mathbb E[b-a\log b]$ 得 1−E[a]/b=0 $1-\mathbb E[a]/b=0$ ，所以 b−alog⁡b $b-a\log b$ 的最小值在 b=E[a] $b=\mathbb E[a]$ 本頁推導。因此最小化者是（App. B.1.3）
+
+ Rˉt(nt)=EZc∣nt[RtZc(nt)]=μzc∣nt−nt,μzc∣nt:=E[Zc∣Nt=nt] $\bar R_t(n_t)=\mathbb E_{Z_c\mid n_t}\big[R^{Z_c}_t(n_t)\big]=\mu_{z_c\mid n_t}-n_t,\qquad \mu_{z_c\mid n_t}:=\mathbb E\big[Z_c\mid N_t=n_t\big]$ t​(nt​)=EZc​∣nt​​[RtZc​​(nt​)]=μzc​∣nt​​−nt​,μzc​∣nt​​:=E[Zc​∣Nt​=nt​]
+App. B.1.3
+
+ μzc∣nt $\mu_{z_c\mid n_t}$ ​∣nt​​ 是給定 Nt=nt $N_t=n_t$ ​=nt​ 時總計數的後驗平均，Rˉt $\bar R_t$ t​ 是邊際剩餘數（論文寫 Rt(xt) $R_t(x_t)$ ​(xt​)；本頁加橫線，與條件剩餘數 R=zc−nt $R=z_c-n_t$ ​−nt​ 區分）。模型的 jump kernel 為 Qt(dy∣nt)=h(t)Rtθ(nt) δnt+1(dy) $Q_t(dy\mid n_t)=h(t)R^\theta_t(n_t)\,\delta_{n_t+1}(dy)$ ​(dy∣nt​)=h(t)Rtθ​(nt​)δnt​+1​(dy)；抽樣時每步以機率 Δt⋅h(t)Rtθ(nt) $\Delta t\cdot h(t)R^\theta_t(n_t)$ θ​(nt​) 加 1，當 Rtθ=Rˉt $R^\theta_t=\bar R_t$ θ​=Rˉt​ 且 Δt→0 $\Delta t\to0$ 時，Nt $N_t$ ​ 的分布就是邊際 pt $p_t$ ​。
+
+ 兩個先驗可以手算 本頁推導。(i) Zc∼Poisson(λ) $Z_c\sim\mathrm{Poisson}(\lambda)$ ​∼Poisson(λ)：由 Poisson thinning，已發生數 ∼Poisson(λF(t)) $\sim\mathrm{Poisson}(\lambda F(t))$ 與剩餘數 ∼Poisson(λS(t)) $\sim\mathrm{Poisson}(\lambda S(t))$ 互相獨立，所以 Rˉt(nt)=λS(t) $\bar R_t(n_t)=\lambda S(t)$ t​(nt​)=λS(t)，與狀態無關。(ii) 一般先驗：P(Zc=n∣Nt=k)∝pn(nk)F(t)kS(t)n−k $P(Z_c=n\mid N_t=k)\propto p_n\binom nkF(t)^kS(t)^{n-k}$ ​=n∣Nt​=k)∝pn​(kn​)F(t)kS(t)n−k（n≥k $n\ge k$ ），Rˉt(k)=∑nP(n∣k) n−k $\bar R_t(k)=\sum_nP(n\mid k)\,n-k$ t​(k)=∑n​P(n∣k)n−k，依賴狀態。例如兩點先驗 {3,12} $\{3,12\}$ 各半、Beta(1, 3/2)、t=0.3 $t=0.3$ 、k=2 $k=2$ ：後驗 P(Zc=3∣k)=0.849 $P(Z_c=3\mid k)=0.849$ ​=3∣k)=0.849，Rˉt(2)=2.362 $\bar R_t(2)=2.362$ t​(2)=2.362。
+
+ C3 的 Rˉt $\bar R_t$ t​ 是精確的貝氏後驗，代表模型完美學到時的值，不是訓練出的網路。C2 也只是給定 Z $Z$ 的條件路徑（一維、布朗橋）。這兩個元件分別展示條件路徑與邊際化，但都不是論文的完整模型。
+
+ C3邊際化的可算例子：不知道總數的計數流
+
+ 選先驗與 hazard，拖動 t 與 k。圖 A 是模型應學到的邊際剩餘數；圖 B 顯示它為何是損失的最小值；圖 C 用它抽樣，終值應重現先驗。
+
+ 先驗 p(Zc)
+兩點Poisson
+
+ HAZARD
+Beta(1, 3/2)U(0,1)Beta(1, 2)
+
+ n₁3
+
+ n₂12
+
+ π = P(Zc = n₂)0.50
+
+ λ8.0
+
+ 時間 t0.30
+
+ 已發生數 k2
+
+ 圖 A · 邊際剩餘數 R̄ₜ(k)（點長條可選 k）
+
+ P(Nₜ = k)
+
+ 圖 B · 給定 Nₜ = k：後驗 P(Zc = n | k)
+
+ 期望損失 E[b − (Zc − k) log b]
+
+ P(Nₜ = 2) = 0.17771
+後驗：P(3) = 0.8487 · P(12) = 0.1513
+R̄ₜ(2) = μ − k = 2.362
+
+ 圖 C · 不知道 zc 的抽樣器：每步以機率 Δt · h(t) · R̄ₜ(k) 加 1
+
+ 2000 次終值先驗 pₙ
+
+ 重新模擬
+
+ 先驗平均 7.500 · 樣本平均 7.536 · Euler TV 0.0040 · 雜訊下限 TV（直接從先驗抽 2000 個）0.0055 · 截斷步數 0
+
+ 兩個 TV 同量級：差異來自有限樣本。本頁用 1000 步 cosine 格點；h = b/(1 − t) 在 t → 1 發散，最後幾步的 Δt · h 約為 2b/(N − j)，結果只對此格點驗證，不代表任意格點都成立。
+
+ R̄ₜ 是精確貝氏後驗（模型完美學到時的值），不是訓練出的網路；兩點與 Poisson 先驗的閉式為本頁推導。抽樣器照 App. B.1.3 字面的機率 Δt · h · R，超過 1 時截斷並計數（本頁設定）。Poisson 先驗截斷到 60 後重新正規化。
+
+ 可以觀察到：Poisson 先驗下長條全部等高，等於 λS(t) $\lambda S(t)$ ，剩餘數與已發生數無關；兩點先驗 {3,12} $\{3,12\}$ 、t=0.3 $t=0.3$ 時，k≥4 $k\ge4$ 只可能是 12，所以 Rˉ=12−k $\bar R=12-k$ =12−k，k=3 $k=3$ 時兩者皆可能，Rˉ=5.767 $\bar R=5.767$ =5.767，k=1,2 $k=1,2$ 時約 2.3（偏向 3），k=0 $k=0$ 時 3.07；損失曲線的最小值恰在 Rˉt(k) $\bar R_t(k)$ t​(k)；抽樣器不知道 zc $z_c$ ​，終值直方圖仍與先驗重合（預設下 Euler 的 TV 為 0.004，直接從先驗抽 2000 個的 TV 為 0.006）；t=0 $t=0$ 時只有 k=0 $k=0$ 可能，Rˉ0(0)=E[Zc] $\bar R_0(0)=\mathbb E[Z_c]$ 0​(0)=E[Zc​]。
+
+ 08 · 訓練與生成
+
+ 生成時逐步抽分裂與刪除，不需要樹
+
+ 訓練與生成的流程如下（§3.5）。訓練需要樹與分支指標來讀出條件目標；生成只用模型的三組輸出。
+
+ 訓練（§3.5）
+說明
+
+ t ~ D, X1 ~ q, Z ~ p(Z | X1)抽時間、資料與 Z（待刪除元素、起點、森林、錨點）；論文未指明 D
+
+ (Xt, Gt) ~ p(· | Z)以第 5 節的遞迴抽條件路徑在時間 t 的狀態與分支指標
+
+ targets = (R, ρ, anchor)(Z, Gt)每個元素的剩餘分裂數、是否將被刪除、前方節點的錨點
+
+ θ ← θ − η ∇θ L_CBF(Xt)模型只吃 Xt；對 Eq. (1) 做一步梯度下降
+
+ 生成（每個時間步 Δt）
+說明
+
+ Xt ← base_step(Xt, Fθ_base, Δt)依模型的期望 generator，逐元素走一步 base 過程
+
+ split_i w.p. Δt · h_split(t) · Rθ_i以強度 h_split(t)·Rθ 決定哪些元素分裂
+
+ del_i w.p. Δt · h_del(t) · ρθ_i以強度 h_del(t)·ρθ 決定哪些元素被刪除
+
+ remove deleted; duplicate split in place刪除者移除，分裂者原地複製成兩個相鄰元素；不用樹與分支指標
+
+ 也就是說，生成時每一步先逐元素走一步 base 過程，再以強度 hsplit(t)Rt,iθ $h_{\text{split}}(t)R^\theta_{t,i}$ ​(t)Rt,iθ​ 與 hdel(t)ρt,iθ $h_{\text{del}}(t)\rho^\theta_{t,i}$ ​(t)ρt,iθ​ 抽分裂與刪除，刪除者移除、分裂者原地複製；整個過程不用樹，也不用分支指標。QM9 的時間格點是 t=1−(cos⁡(πs)+1)/2 $t=1-(\cos(\pi s)+1)/2$ ，s∈{0,11000,…,1} $s\in\{0,\frac1{1000},\dots,1\}$ 1​,…,1}，共 1000 步（F.1.3）；ChainStorm 用 400 步、La Proteina 用 500 步（同一 cosine 形式），抗體用 1,000 個等距步（F.3.4）。一步之內的細節，例如機率超過 1、同一步內多次分裂、t=1 $t=1$ 處 h $h$ 發散的收尾，論文沒有說明。
+
+ Base 過程
+
+ 連續狀態（單一元素，本頁寫 Xt(i) $X^{(i)}_t$ (i)​，論文寫 Xt $X_t$ ​）使用時間非齊次的 Ornstein–Uhlenbeck（OU）過程：
+
+ dXt(i)=θOU(μ−Xt(i)) dt+vt dWt $dX^{(i)}_t=\theta_{\text{OU}}\big(\mu-X^{(i)}_t\big)\,dt+\sqrt{v_t}\,dW_t$ (i)​=θOU​(μ−Xt(i)​)dt+vt​​dWt​
+Eq. 3
+
+ 條件化到錨點時，以 dXt(i)=θOU(x1−Xt(i)) dt+vt dWt $dX^{(i)}_t=\theta_{\text{OU}}(x_1-X^{(i)}_t)\,dt+\sqrt{v_t}\,dW_t$ (i)​=θOU​(x1​−Xt(i)​)dt+vt​​dWt​（Eq. (4)）為無條件過程，轉移密度取自 Albano 與 Giorno（2020）的更一般形式（Eq. (5)），仍是高斯。θOU $\theta_{\text{OU}}$ ​ 是均值回復率，vt $v_t$ ​ 是瞬時變異數；論文沒有寫出 vt $v_t$ ​ 的函數形式與橋密度。
+
+ 離散狀態使用 Discrete Flow Matching（DFM；Gat et al. 2024）的一個實例，含 unmasking 與 uniform noise（§3.3）。因為每次分裂後要從分裂時刻 t0 $t_0$ ​ 重新出發，App. D.2 把 DFM 推廣到區間 [t0,1] $[t_0,1]$ ​,1]：令 κ1=F1 $\kappa^1=F_1$ =F1​、κ2=ωu(1−F1)F2 $\kappa^2=\omega_u(1-F_1)F_2$ =ωu​(1−F1​)F2​、κ3=1−κ1−κ2 $\kappa^3=1-\kappa^1-\kappa^2$ =1−κ1−κ2，ωu∈[0,1) $\omega_u\in[0,1)$ ​∈[0,1)，內插與速率為
+
+ pt(x∣xt0,x1)=(κt1−κt01κt3κt03)δx1+(κt2−κt02κt3κt03)pu+κt3κt03δxt0ut=(κ˙t1−κt1κ˙t3κt3)δx1+(κ˙t2−κt2κ˙t3κt3)pu+κ˙t3κt3δz $\begin{aligned}p_t(x\mid x_{t_0},x_1)&=\Big(\kappa^1_t-\kappa^1_{t_0}\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\Big)\delta_{x_1}+\Big(\kappa^2_t-\kappa^2_{t_0}\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\Big)p_u+\tfrac{\kappa^3_t}{\kappa^3_{t_0}}\delta_{x_{t_0}}\\u_t&=\Big(\dot\kappa^1_t-\kappa^1_t\tfrac{\dot\kappa^3_t}{\kappa^3_t}\Big)\delta_{x_1}+\Big(\dot\kappa^2_t-\kappa^2_t\tfrac{\dot\kappa^3_t}{\kappa^3_t}\Big)p_u+\tfrac{\dot\kappa^3_t}{\kappa^3_t}\delta_z\end{aligned}$ ​(x∣xt0​​,x1​)ut​​=(κt1​−κt0​1​κt0​3​κt3​​)δx1​​+(κt2​−κt0​2​κt0​3​κt3​​)pu​+κt0​3​κt3​​δxt0​​​=(κ˙t1​−κt1​κt3​κ˙t3​​)δx1​​+(κ˙t2​−κt2​κt3​κ˙t3​​)pu​+κt3​κ˙t3​​δz​​
+App. D.2
+
+ 速率 ut $u_t$ ​ 不含 t0 $t_0$ ​ 本頁推導：條件速率只依賴現在時刻與目標，不依賴上次分裂何時發生。所以每遇分裂就換一次錨點的分段構造，仍然可以由只看 (t,Xt) $(t,X_t)$ ​) 的模型學習。內部分支上的「x1 $x_1$ ​」是錨點，而離散狀態的內部錨點一律是 mask token（App. A.4）。旋轉（SO(3)）使用 OU 過程的流形版本，參數與歐氏部分相同（App. F.4）。
+
+ 延伸閱讀：Discrete Flow Matching 與離散元素的 base process、MDLM：遮罩式擴散的訓練目標、離散擴散的基礎：D3PM、Diffusion-LM 與 DiffusionBERT
+
+ 09 · 實驗結果
+
+ 實驗結果：補全與抗體任務接近給定長度的 oracle
+
+ 論文在四個領域示範：QM9 小分子、抗體重鏈序列、蛋白質骨架（微調 ChainStorm）與 La Proteina 微調（§4）。作者說明他們只示範方法在多個領域可行，不做大規模基準比較（§7）。以下數字皆照原文，並註明表、列與訓練長度。
+
+ QM9 小分子
+
+ QM9 的主要指標是 JSDm（多變量 Jensen–Shannon divergence，越低越好），其餘欄為 1 − KS 統計量（越高越好）。Fig. 5 無條件生成（800k 步，ADiT 除外）中，BF Default 的 JSDm 為 0.080，給真實長度的 Multimodal FM* 為 0.063，Transdimensional Jumps 為 0.120；同樣訓練 400k 步時，Default 為 0.112、Multimodal FM 為 0.071（Fig. 13），差距較大。BF 的部分變體（Proximity Weighted Tree 0.069、X0 $X_0$ ​ 長度 1+Poisson(17) 0.070）較接近給長度的模型。
+
+ Fig. 5 上半：QM9 無條件生成（800k 步；ADiT 除外）。JSDm 越低越好，其餘為 1 − KS 或比例，越高越好。
+ 模型JSDm ↓#AtomsMol. weightUnique
+
+ ADiT0.0860.9880.9440.979
+
+ Multimodal FM*（給真實長度）0.0630.9930.9310.965
+
+ Transdimensional Jumps0.1200.8700.8830.986
+
+ BF Default0.0800.9900.9020.973
+
+ BF Permutation Equivariant0.0920.9870.8710.984
+
+ BF Proximity Weighted Tree0.0690.9910.9020.973
+
+ BF X0 $X_0$ ​ 1+Poisson(17)0.0700.9770.9070.973
+
+ 讀這張表要注意三點：ADiT 的 Mol. weight 0.944 高於 BF Default 0.902；TDJ 的 Unique 0.986 高於 BF Default 0.973；BF 優於 TDJ 的兩個原因是作者的推測（第 5 節）。在分子補全任務（Fig. 5 下半，400k 步）中，只給長度條件的 MFM Length-conditional 的 JSDm 為 0.191，給 oracle 長度的 MFM 為 0.064，BF Default 為 0.079。
+
+ 抗體序列
+
+ 抗體任務比較 Branching Flows、給 oracle 長度的模型與 Edit Flows（Table 1，各欄為 1 − KS，越高越好）。Edit Flows 是作者自行實作，當時原作者沒有提供參考實作（§7）。
+
+ Table 1：抗體重鏈序列（1 − KS）
+ 設定模型LengthDiversityNoveltyCDR3 lengthAbNatiV
+
+ 無條件Oracle length0.9950.8990.9030.9840.943
+
+ 無條件Branching Flows0.9860.8940.8880.9890.931
+
+ 無條件Edit Flows0.9890.7130.7700.9830.769
+
+ 條件Oracle length0.9860.9720.9560.9870.988
+
+ 條件Branching Flows0.9760.9420.9170.9780.981
+
+ 條件Edit Flows0.9310.8850.8690.9680.886
+
+ 論文對補全與抗體任務的措辭是接近 oracle：Branching Flows 的訓練動態與分布匹配程度，與被給定真實長度的模型相近（§4.1、§4.2、§7），不是勝過所有基線。
+
+ 蛋白質骨架
+
+ 微調 ChainStorm 後，無條件抽 20 個 monomer 與 20 個 dimer，丟掉斷鏈的樣本（1 個 monomer、5 個 dimer）與過短的樣本（最長鏈少於 25 個殘基：5 個 monomer、1 個 dimer），以 pseudoMSA refolding（ProteinMPNN 100 條序列、Boltz2）評估 scTM；論文沒有報告剩餘數，若兩類丟棄不重疊，至多剩 14 + 14 個 本頁推導，且沒有基線。BranchSegment 以 9IQP（奈米抗體與 RBD 的複合物）為例只遮住 CDR3，結合與未結合狀態各抽 20 個，CDR3 長度分別為 7–29 與 7–40；結合狀態的 20 個樣本中有 15 個與 RBD 側鏈沒有原子衝突。論文明言這部分不做定量評估（§4.3.1）。微調在單張 RTX 6000 Ada 上花 3 天（§7、F.4.1）。
+
+ La Proteina 微調
+
+ Table 2：La Proteina 微調（N = 500；± 為 two-sigma Wald 區間）
+ 模型（LD3, MPNN1）DesignabilityCo-designabilityDiv. strDiv. str+seq
+
+ Branching Flows0.990 ± 0.0090.966 ± 0.016128215
+
+ La Proteina0.972 ± 0.0150.952 ± 0.019110173
+
+ 以 2p^(1−p^)/500 $2\sqrt{\hat p(1-\hat p)/500}$ ​(1−p^​)/500​ 重算，得 0.0089、0.0148、0.0162、0.0191，與表一致 本頁推導。能否由 Table 2 斷定 Branching Flows 的 designability 較高？不能：論文沒有做顯著性檢定；two-sigma 區間是否重疊本身不能推出顯著或不顯著；基線的長度一一配對到 Branching Flows 的樣本（G.1.4），兩組樣本是配對的，獨立兩比例檢定不適用；而且 base 過程由 ODE 換成 OU。本頁只寫：論文未檢定，不能由表下結論。
+
+ 10 · 設計與實作
+
+ 設計空間、實作設定與常見錯誤
+
+ §6 把 Branching Flows 的設計選擇分成三類。第一類由任務結構決定：樣本是有序序列時，樹必須是平面樹（只合併相鄰元素）；用置換等變模型處理集合時則沒有這個限制；要直接控制蛋白質的鏈數時，訓練中禁止合併不同鏈的元素。第二類不由任務決定，但通常有可預期的好處：連續任務的錨點取平均，建樹時優先合併空間上接近的元素，兩者都降低平均漂移。第三類完全不由問題結構決定，例如 hazard 分布（多數情形應避免集中在 t=1 $t=1$ 附近的分裂），以及涉及計算量的選擇：增加 X0 $X_0$ ​ 長度、增加刪除量或改用純刪除模型，都會使 Xt $X_t$ ​ 變長，而 transformer 的訓練計算量隨長度平方增加。
+
+ 為何要避免 t→1 $t\to1$ 附近的分裂？分裂後兩個複本要在剩下的時間內走到各自的錨點，分裂越晚，需要的流速越大（§6、F.1.1）。La Proteina 因此把分裂 hazard Beta(1, 2) 縮放到 [0, 0.95]（G.1.2）；QM9 重排氫原子的順序，使序列中相鄰的原子在空間上也相近（F.1.1）。離散狀態的內部錨點是 mask token（A.4）。QM9 即使在 ℓ0=1 $\ell_0=1$ ​=1 時，仍加入平均為 x1 $x_1$ ​ 長度 20% 的待刪除複本（F.1.2）；這是設計選擇，作者以推測語氣寫「what we think will provide a better learning target」（A.2），而消融未顯示它是必要的（Fig. 13）。
+
+ Fig. 13：QM9 的變體與消融（400k 步）。「Deletions: 2x」是把 padding 由 20% 增為 100%，不是刪除量兩倍。
+ 變體JSDm ↓#Atoms
+
+ Multimodal FM（固定長度）0.0710.992
+
+ BF Default0.1120.973
+
+ Process: Brownian Motion0.1110.987
+
+ Deletions: 2x0.1020.980
+
+ Deletions: None0.1000.934
+
+ Deletions: Deletion only0.0840.971
+
+ X0 length: 1+Poisson(17)0.0810.983
+
+ Trees: Proximity-weighted0.0890.994
+
+ Trees: Rich-get-richer0.1100.969
+
+ Anchor: Random child0.1160.950
+
+ Anchor: Discrete random child0.1130.972
+
+ Branching Hazard: Uniform0.1260.959
+
+ Ordering: Hierarchical0.1620.947
+
+ Ordering: Random0.1930.834
+
+ Ordering: Equivariant0.1340.978
+
+ 「Deletions: None」的 JSDm 0.100 低於 Default 的 0.112，但 #Atoms 0.934 也低於 0.973，結論不是單向的。
+
+ 實作設定
+
+ 四個實驗的設定（App. F–G）
+ 項目QM9（F.1）抗體（F.3）ChainStorm（F.4）La Proteina（G.1）
+
+ 連續 base（訓練）OU，θOU = 5，變異數 10 → 0.001—OU，均值回復 100，變異數 150 → 0；SO(3) 同參數Cα 同 ChainStorm；latent θOU = 5、常數變異數 5
+
+ 離散 baseDFM，Beta(2,2)，ωu = 0.2DFM，Beta(1.5,1.5)、Beta(2,2)，ωu = 0.2DFM，Beta(3.0,1.5)、Beta(2,2)，ωu = 0.2—
+
+ 分裂 hazardBeta(1, 3/2)Beta(1, 2)未另寫Beta(1, 2) 縮放到 [0, 0.95]
+
+ 刪除 hazardU(0,1)U(0,1)未另寫未另寫
+
+ 待刪除元素Poisson，平均為 x₁ 長度的 20%dr = 1.2dr = 1.2（Chain）／1.1（Segment）Poisson，平均 10%
+
+ x₀ 長度恆為 1均勻 110–140每鏈 1+Poisson(20)（Chain）；每段 1（Segment）—
+
+ 網路12 層 transformer，嵌入 384DiT 類，8 層，嵌入 768IPA；分裂／刪除頭接最後三層LD3 160M；indel 頭 768 → 768 → 1
+
+ 取樣步數1000（cosine）1000（等距）400（cosine）500（cosine）
+
+ 常見錯誤
+
+ 把 base 的目標當成 x1 $x_1$ ​。內部分支的目標是錨點：連續狀態為子孫加權平均，離散狀態為 mask token（§3.4、A.4）。
+
+ 把 wi $w_i$ ​ 數成子孫節點數。應為子樹的葉數，否則 wi−1 $w_i-1$ ​−1 不等於剩餘分裂數（第 4 節）。
+
+ 以為待刪除元素只是為了縮短序列。ℓ0=1 $\ell_0=1$ ​=1 時 QM9 預設仍加入平均 20% 的複本（F.1.2）；這是設計選擇，消融未顯示其必要（Fig. 13：None 的 JSDm 0.100 低於 Default 0.112，但 #Atoms 0.934 低於 0.973）。
+
+ 讓分裂集中在 t→1 $t\to1$ 。晚期分裂需要很大的流速；La Proteina 把 hazard 縮放到 [0, 0.95]（G.1.2），Ordering: Random 的 JSDm 為 0.193（Fig. 13）。
+
+ 把 Gt $G_t$ ​ 餵給模型。模型只吃 Xt $X_t$ ​（§3.4、App. E.3）。
+
+ 長度為 1 時允許刪除。會產生空序列；n=1 $n=1$ 時刪除機率須為 0（App. E.2）。
+
+ 有序資料用非相鄰合併。序列必須用平面樹；跨組或跨固定元素不可合併（§6、App. A、F.4）。
+
+ 取樣時忽略 Δt⋅h⋅R>1 $\Delta t\cdot h\cdot R\gt1$ 的情形。論文未說明處理方式；本頁 C3 截斷到 1 並記錄次數。
+
+ 11 · 研究脈絡
+
+ 研究脈絡（由 notes/timeline.json 提供）
+
+ Branching Flows 的前身依序是：以條件路徑訓練的 flow matching，把它推廣到任意 Markov 過程的 Generator Matching，處理離散狀態的 Discrete Flow Matching，以及可變長度的前作（Transdimensional Jump Diffusion、Edit Flows、DrugFlow、OneFlow）。本文把 Auxiliary GM 推廣到任意過程，並以分裂與刪除處理變長。每張卡片連到對應的研究筆記。
+
+ 框架離散變長前作本文
+
+ 2022框架Flow Matching for Generative Modeling
+Lipman et al.
+連續時間生成模型的條件路徑訓練，本論文的出發點
+arXiv ↗筆記
+2023框架Improving and generalizing flow-based generative models with minibatch optimal transport
+Tong et al.
+以耦合的 X0、X1 聯合取樣控制條件路徑，作為 Z 用途的例子
+arXiv ↗筆記
+2023變長前作Trans-Dimensional Generative Modeling via Jump Diffusion Models
+Campbell et al.
+連續值、元素數可變的 jump diffusion；插入分布無簡單形式
+arXiv ↗筆記
+2024離散Simple and Effective Masked Diffusion Language Models
+Sahoo et al.
+離散字元層級 diffusion 的比較對象
+arXiv ↗筆記
+2024離散Discrete Flow Matching
+Gat et al.
+離散狀態的 base process（equation 10）
+arXiv ↗筆記
+2024框架Generator Matching: Generative modeling with arbitrary Markov processes
+Holderrieth et al.
+本論文的形式化框架
+arXiv ↗筆記
+2024框架Flow Matching Guide and Code
+Lipman et al.
+與 Generator Matching 並列的框架參考
+arXiv ↗筆記
+2025變長前作Edit Flows: Flow Matching with Edit Operations
+Havasi et al.
+離散可變長度序列；對時間相依潛在過程邊際化
+arXiv ↗筆記
+2025變長前作Multi-domain Distribution Learning for De Novo Drug Design
+Schneuing et al.
+DrugFlow：只有刪除的虛擬原子作法
+arXiv ↗筆記
+2025變長前作OneFlow: Concurrent Mixed-Modal and Interleaved Generation with Edit Flows
+Nguyen et al.
+以 Edit Flows 交錯生成影像與文字
+arXiv ↗筆記
+2025本文Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions
+Billera et al.
+以分支與刪除處理可變長度，涵蓋離散、連續與流形
+arXiv ↗筆記
+
+ 12 · 限制與延伸
+
+ 限制與延伸閱讀
+
+ 作者只示範方法在多個領域可行，不做大規模基準比較，理由是基準表現往往更受領域特定的調整影響（§7）。Edit Flows 的比較是作者自行實作；蛋白質結果樣本少、沒有基線。設計空間（hazard、樹、錨點、X0 $X_0$ ​ 長度、刪除量、純刪除模型）尚待在其他領域系統地探索；增加 X0 $X_0$ ​ 長度或刪除量會使 Xt $X_t$ ​ 變長，transformer 的計算量隨長度平方增加（§6）。作者也指出，固定長度訓練的模型只需微調 3 天就能學會分裂與刪除，若這對其他模型也成立，預訓練成本高的大模型可以改用 Branching Flows（§7）。
+
+ 研究筆記（依閱讀順序）
+
+ Branching Flows 的研究脈絡總覽：從 flow matching 到可變長度生成總覽
+
+ 從 flow matching 到 Generator Matching 與 Auxiliary Generator Matching框架
+
+ Discrete Flow Matching 與離散元素的 base process離散狀態
+
+ 可變長度生成的前作：Edit Flows、Transdimensional Jump Diffusion、DrugFlow變長前作
+
+ Branching Flows 的核心構造：森林 Z、錨點與條件路徑本論文的構造
+
+ Branching Flows 的損失、設計空間與實驗任務損失與實驗
+
+ Flow matching 的速度目標與 rectified flow 的大規模使用站內既有筆記
+
+ 連續時間離散擴散（CTMC）與其採樣器站內既有筆記
+
+ MDLM：遮罩式擴散的訓練目標站內既有筆記
+
+ 離散擴散的基礎：D3PM、Diffusion-LM 與 DiffusionBERT站內既有筆記
+
+ Lukas Billera, Hedwig Nora Nordlinder, Jack Collier Ryder, Anton Oresten, Aron Stålmarck, Theodor Mosetti Björk, Ben Murrell. Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions. arXiv:2511.09465.
+
+ 本頁的方程式與數字取自論文 v4；標示「本頁推導」的內容為本頁自行推導，「本頁設定」為元件示範用的設定，皆非論文結論。互動元件的數值在瀏覽器中即時計算。
+
+ ← Paper Master
+ 教學與筆記

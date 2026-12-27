@@ -1,0 +1,2347 @@
+                                               Branching Flows: Discrete, Continuous, and Manifold
+                                               Flow Matching with Splits and Deletions
+                                               Lukas Billera*1 , Hedwig Nora Nordlinder*1 , Jack Collier Ryder1 , Anton Oresten1 , Aron
+                                               Stålmarck1 , Theodor Mosetti Björk1 , Ben Murrell1
+                                               1
+                                                   Department of Microbiology, Tumor and Cell Biology, Karolinska Institutet, ∗ Contributed equally
+
+                                               Diffusion and flow matching approaches to generative modeling have shown promise in domains where
+                                               the number of elements in a state is fixed in advance (e.g. images), but require ad hoc solutions
+                                               when, for example, the length of a response from a large language model, the number of atoms in a
+arXiv:2511.09465v4 [stat.ML] 14 Jun 2026
+
+
+
+
+                                               molecule, or the number of amino acids in a protein chain is not known a priori. Here we propose
+                                               Branching Flows, a generative modeling framework that, like diffusion and flow matching approaches,
+                                               transports a simple distribution to the data distribution. But in Branching Flows, the elements in
+                                               the state evolve over a forest of binary trees, branching and dying stochastically with rates that are
+                                               learned by the model. This allows the model to control, during generation, the number of elements
+                                               in the sequence. We show that Branching Flows can compose with any flow matching base process
+                                               on discrete sets, continuous Euclidean spaces, Riemannian manifolds, and ‘multimodal’ product
+                                               spaces that mix these components, and we demonstrate distribution matching on small molecules
+                                               and antibody sequences, and that this scales to complicated domains such as protein structures.
+
+                                               Date: November 12, 2025
+                                               Correspondence: benjamin.murrell@ki.se
+
+
+
+
+                                           1       Introduction
+                                           For many applications that involve generating a sequence of elements, it isn’t possible to know the required
+                                           number of elements in advance. For sequences of discrete tokens this is well addressed by autoregressive
+                                           (AR) models which control length by sampling stop tokens. Continuous AR models are possible (Billera
+                                           et al., 2024) but underexplored, and current examples are limited in the range of problems they can address.
+                                           Diffusion and flow matching methods avoid left-to-right AR structure and excel for structured grids and
+                                           fixed-length sequences, but sacrifice the ability to naturally handle length variation.
+                                               One challenge not naturally addressed by fixed-length diffusion/flow models nor AR models (especially in
+                                           the continuous state context) is what we call the ‘unknown-length infix sampling’ problem, where a segment
+                                           of unknown length must be inserted into a sequence, conditioned on a priori known flanking regions. As a
+                                           concrete example from protein design: conditioned on framework regions and some binding pose, if you wish
+                                           to design the complementarity-determining regions of an antibody you must first specify how long they must
+                                           be, which is absurd. There is a ‘soft’ version of this problem that arises for fixed-length diffusion/flow models,
+                                           where flanking regions happen to resolve early during an inference trajectory, and the model cannot control
+                                           the number of elements spanning them.
+                                               In the diffusion and flow matching context, Edit Flows addresses length variation by modeling variable-
+                                           length discrete sequences via insertions and deletions (Havasi et al., 2025; Nguyen et al., 2025) and, in the
+                                           purely-continuous domain, one attempt to develop variable-length diffusion models (Campbell et al., 2023)
+                                           relies on an approximation related to the addition of new elements, and it is unclear how this scales to more
+                                           complex examples.
+                                               Here we present Branching Flows, a framework for generative modeling over variable-length sequences
+                                           where the elements can be continuous, manifold-valued, discrete, or combinations of these. This is formulated
+                                           in Generator Matching (Holderrieth et al., 2024), where a conditional process transports samples from a
+                                           simple distribution to the data distribution. The generator of this is learned, in expectation, yielding a
+                                           process whose marginals match those of the conditional process. Branching Flows augments a base Markov
+
+
+                                                                                                   1
+     Branching Flows                                                Composable with standard flows
+    ● x0 (from a simple distribution) and x1 (from the data         ● x0 and x1 can have discrete, Euclidean, and manifold state
+      distribution) can be different lengths.                         components.
+    ● A conditional process transports x0 to x1 via branching and   ● Flexibility to customize trees and intermediate generator
+      deletion, with a base process generator along each branch.      targets which control the behavior of the flow paths.
+    ● At a bifurcation, the element is duplicated in-place.         Examples:
+    ● The model learns to sample marginal paths by learning the
+      base generator, and the split and deletion rates.             QM9: Euclidean & discrete
+
+                                  t
+                            xt(1)                         x1(1)
+    x0(1)       a6   Deletion
+                                                          x1(2*)    Proteins: Euclidean, SO(3) & discrete
+
+
+
+                            xt(2)                         x1(3)
+    x0(2)            a8                                   x1(4)
+                            xt(3)
+                                              a7
+                                                          x1(5)
+            0                   time                  1             0                              time                            1
+
+
+                                                   Figure 1: Graphical Abstract.
+
+
+generator on an element space with a branching and deletion process. A forest of trees is used to couple
+a sample from a simple distribution (with elements at the roots) with the data distribution (elements at
+the leaves). Like the processes used in phylogenetics (Felsenstein, 1981), the elements evolve independently
+along each branch but duplicate and decouple at bifurcations in the tree. This construction, composed with
+optional deletions, allows us to train a generative model over sequences of varying length.
+
+
+2      Preliminaries
+2.1         Generator Matching and Auxiliary Generator Matching
+Following Generator Matching (Holderrieth et al., 2024; Lipman et al., 2024), for t ∈ [0, 1], we seek a
+probability path pt that interpolates between two fixed marginals p and q, where p is a distribution that is
+easy to sample from, and q is the data distribution. This goes via a conditional-path construction: Conditional
+on an auxiliary variable z ∈ Z with marginal distribution pZ and a family of conditional probability measures
+pt|Z (dx | z), the corresponding marginal path can be described by hierarchical sampling
+
+                                       Z ∼ pZ ,    Xt |(Z = z) ∼ pt|Z (dx | z) ⇒ Xt ∼ pt (dx).
+
+Choose the conditional family so that the boundary constraints p0 = p and p1 = q hold after marginalization.
+This can be achieved by sampling an X0 ∼ p and an X1 ∼ q and having the process start at X0 and end at
+X1 . The goal is then to parameterize a generator Lt by a neural network Lθt and train it to generate the
+marginal path pt . This is done by first drawing samples from the conditional path Xt ∼ pt|Z (dx | z), and then
+training Lθt against the generators of the conditional paths Lzt . Taking gradient steps under a ‘conditional
+generator matching’ loss (a Bregman divergence) encourages Lθt to learn the expectation of the conditional
+generator which, via a gradient identity, generates the marginal path pt .
+    By ‘Auxiliary Generator Matching’ we mean: augment our process with Gt (with realisations denoted gt )
+for each t ∈ [0, 1], yielding joint conditional paths (Xt , Gt )|(Z = z) ∼ pt|Z (dx, dg | z), but train a model that
+marginalizes over Gt and Z, learning a generator on Xt with marginals matching Xt ∼ pt (dx). This was
+used in Edit Flows (Havasi et al., 2025) for the discrete case, but see Appendix E.3 for our setting.
+
+
+
+
+                                                                    2
+0.1    Z in practice:
+                                                                                                                                                                                           x1ø
+                                                                                                                                                                                               +
+
+    • Data: X1 ⇠ D1
+                                                                                                                                    x0                            t
+                                                                                                                                                              (1)                          +(1)
+                                                                                                                                                                                          x1
+              (1)     (2)     (3)     (4)
+          · (x1 , x1 , x1 , x1 )
+
+    • Initial: X0 ⇠ D0 |(X1 = x1 )                                                                                                  (1)
+                                                                                                                                                             xt
+                                                                                                                                x0           a6                                            +(2)ø
+                                                                                                                                                                                          x1
+              (1)     (2)
+          · (x0 , x0 )
+                                                                                                                                                  Deletion
+    • Data with deletions:                   X1+ø ⇠ Dø |(X1 = x1 , X0 = x0 )
+                                                                                                                                                                                           +(3)
+                                                                                                                                                                                          x1
+              +(1)           (1)     +(2)ø        +(3)       (2)     +(4)            (3)   +(5)      (4)
+          · (x1      = x 1 , x1              , x1         = x 1 , x1         = x 1 , x1           = x1 )
+                                                                                                                                                              (2)
+    • Forest: T       ⇠ DT |(X1+ø = x+ø
+                                     1 , X0 = x 0 )
+                                                                                                                                    (2)
+                                                                                                                                                             xt
+               +(1)
+          · ((x1
+                        +(2)ø
+                      , x1         ), (x1
+                                           +(3)      +(4)
+                                                  , (x1
+                                                              +(5)
+                                                            , x1     )))
+                                                                                                                                x0                a8                  Steering             +(4)
+                                                                                                                                                                                          x1
+                                                                                                                                                              (3)
+    • Internal anchors: A ⇠ DA |(X1+ø = x+ø
+                                         1 , X0 = x 0 , T )                                                                                                  xt                  a7
+                                                                                                                                                                                           +(5)
+          · (a7 = m(x1
+                             +(4)     +(5)
+                                    , x1     ),      a8 = m(x1
+                                                                   +(3)
+                                                                           , a7 ),     a6 = m(x1
+                                                                                                   +(1)     +(2)ø
+                                                                                                          , x1      ))                                                 Anchors            x1
+    • Z := (X1+ø , X0 , T , A)                                                                                                           0                    time                    1
+
+Figure 2: Branching Flows construction. Left outlines the sampling of Z when x1 has 4 elements and x0
+                                                                                       +(2)ø
+has two elements, for a conditional bridge that will incur a single deletion (element x1     )). m(., .) derives
+an anchor from two children, which could be e.g. a midpoint for continuous states and a mask token for
+discrete states. Right depicts the conditional sampling of xt |Z, where elements can split and be deleted but
+only, in the conditional path, according to the pre-determined branching structure of the two trees T in Z.
+
+
+3        Branching Flows
+In Generator Matching, conditioning on Z ensures that the conditional process terminates at a sample from
+the data distribution, and can be used to control the properties of the conditional paths (e.g. ‘minibatch
+optimal transport’ flow matching, Tong et al. (2024), which samples from coupled X0 and X1 jointly). With
+Branching Flows, we make extensive use of Z, which we first describe in section 3.1, and then describe the
+conditional paths given Z in section 3.2.
+
+3.1        Z
+                                                                                                    (1)                      (L )                                                                  (i)
+At time t the state is an ordered list Xt = (Xt , . . . , Xt t ) with variable length Lt , where each element Xt
+                              1                                                                   (1)     (ℓ )
+is a random variable on some space E. An observation from the data distribution is x1 = (x1 , . . . , x1 1 ) ∼ q,
+                                                          (1)      (ℓ0 )
+and a sample from the initial distribution is x0 = (x0 , . . . , x0 ) ∼ p, where ℓ0 does not necessarily equal ℓ1 .
+    We augment our sequence at t = 1 by sampling and inserting ‘to be deleted’ states ø1 , each also in E, into
+X1 yielding X1+ø , such that X1 = ψø (X1+ø ) where ψø discards all ‘to be deleted’ states. We denote the length
+of X1+ø as L+ø                          +ø
+             1 , and require that L1 > L0 (condition 1).
+                         +ø
+    To couple X0 to X1 , we sample an ordered list of labeled binary rooted plane trees, T = (T1 , . . . , TL0 ),
+                                                                         (i)
+where the root of each tree Ti is associated with the element X0 . Each element of X1+ø is associated with
+a single leaf of a single tree, such that the ordering of the leaves (since the trees are planar) matches the
+ordering of X1+ø . All nodes in the tree are labeled ‘surviving’ except leaf nodes associated with ‘to be deleted‘
+states, which are labeled ‘deleted’. The number of descendants of node ni (including surviving and deleted)
+is denoted wi .
+    To steer the conditional process along internal branches, we introduce ‘anchors’ A, where each node’s
+anchor Ai is a random variable on E, requiring the anchor of the surviving leaves to equal the leaf-associated
+element of X1+ø (condition 2). Internal anchors AI have no such constraint, and can e.g. be chosen to steer
+the process along internal branches towards the centroid of the descendant elements.
+    For Branching Flows, Z ∼ pZ is a tuple (X1+ø , X0 , T , A), which is obtained by first sampling X1 ∼ q, and
+then sampling from p(x+ø  1 , x0 , T , A | X1 = x1 ) according to a scheme that satisfies conditions 1 and 2 above,
+and that also admits a simple marginal p(x0 ). Note that, since T carries labels for which leaves are deleted,
+X1 is recoverable from Z. To sample Z in practice, to be able to ensure that conditions 1 and 2 are met,
+we factorize p(x+ø
+                 1 , x0 , T , A | x1 )p(x1 ) as shown in fig. 2. See App. A for concrete schemes for sampling Z,
+especially T and A.
+
+
+
+                                                                                                                         3
+3.2     Conditional Paths
+We construct conditional paths where elements evolve along branches of our trees, splitting and deleting, to
+terminate at X1 . We need to specify i) how the elements evolve along a branch, ii) what happens when they
+split, iii) the per-element split rate, and iv) the per-element deletion rate.
+    Between split or deletion events, each element evolves independently of the other elements along the
+branch with which it is associated. This is governed by a ‘base’ generator, which can be any element-wise
+conditional process generator from Generator Matching, allowing drift, diffusion, and jumps, and conditioned
+to terminate at a specific value by t = 1. In Branching Flows, the anchor associated with each branch steers
+the base generator, which is conditioned to terminate, were it to reach t = 1, at the anchor ai of the node
+ahead of it.
+    When an element is split it is replaced by two adjacent duplicates, and each duplicate is associated with
+a child branch. To control the rates of split events, let Hsplit be a ‘split hazard’ distribution supported on
+                                                                            fH      (t)
+[0, 1] with no atom at 1, with its associated hazard rate hsplit (t) = 1−Fsplit
+                                                                          H     (t) where fHsplit (t) is the density
+                                                                                 split
+at t and FHsplit (t) is the cumulative distribution. For an element associated with a specific branch, the tree
+(which is pre-sampled, within Z) determines the number of remaining split events wi − 1 to be realized by
+t = 1. The instantaneous per-element split event rate is (wi − 1) · hsplit (t), and it holds that all remaining
+splits are consumed by t = 1 when wi > 1.
+    For deletions, let Hdel similarly define hdel (t), and the deletion event rate is hdel (t) on branches associated
+with deleted leaves, and 0 on branches associated with internal and surviving terminal nodes. Since the
+hazard rates are designed such that all splits and all deletions implied by T will be consumed by t = 1, and
+since the anchors ai of all surviving terminal nodes are equal to the elements of x1 , we thus have a conditional
+path xt ∼ pt|Z (xt | z) that begins at x0 and terminates at x1 with probability 1.
+    For each element to track which branch on which tree it belongs to (which is required for the conditional
+process to be Markov in the state), we augment the state space with a branch indicator gt . With each element
+in Ẽ, we have X̃t := (Xt , Gt ) ∼ pt|Z (dx, dg|z) that begins at x̃0 := (x0 , g0 ) and terminates at x̃1 := (x1 , g1 ).
+See Appendix C for details of our branch tracking and split and deletion operators, and see figure 2 for a
+depiction of Z and the conditional path construction.
+
+3.3     Sampling from the Conditional Path
+For training, we need samples at time t from the conditional path X̃t ∼ pt|Z . With Branching Flows, even
+though the element evolution along a branch for the conditional paths is independent of the other elements
+given Z, because of the branching structure the distribution of the element value at any given time is not.
+This prevents us from adopting the usual strategy for flow matching which draws conditional samples for each
+element independently. However we can efficiently sample the waiting time until the next split or deletion
+event (see Corollary B.1.4 and Remark B.2.1), so if we additionally have an efficient per-element sampler
+        (k)   (k)                                                                            (k)
+for p(x̃v | x̃s , ak ), where s < v and ak is the anchor associated with the node ahead of x̃s , then we can
+sample from the conditional path at t by recursively sampling the waiting time until the next split or deletion
+event, and then sampling the value of the element at the next split event (or at t if the next split event is
+after t). This is, like standard generator matching’s full element-wise factorization, O(L+ø
+                                                                                          1 ).
+    For the base process in our empirical examples below, we use an Ornstein–Uhlenbeck (OU) like process
+with time-inhomogeneous diffusion, and with mean-reversion towards the anchors, and for discrete states we
+use an instance of Discrete Flow Matching (DFM) corresponding to equation 10 in Gat et al. (2024), which
+includes unmasking and uniform noise. See app. D for details.
+
+3.4     Parameterization of the Generator and Loss
+The Conditional Branching Flows (CBF) loss (cf. Appendix E.4), which uses the conditional process to train
+a model that samples from the marginal path, is the sum of three Bregman divergences: one for the base
+
+
+
+
+                                                           4
+process, one against the split intensity, and one against the deletion intensity:
+
+                                   LCBF (θ) =Et∼D[0,1],Z∼pZ ,(Xt ,Gt )∼pt|Z (dx̃|z)
+                                             h
+                                                split
+                                               Dt,X t
+                                                      (RtZ,Gt (Xt ), Rtθ (Xt ))
+                                                   del
+                                                + Dt,X t
+                                                         (ρZ,G
+                                                           t
+                                                               t
+                                                                 (Xt ), ρθt (Xt ))
+                                                   base   Z,Gt ,base          θ,base      i
+                                                + Dt,Xt
+                                                        F t          (Xt ), Ft       (Xt )   .
+
+    Concretely, we use an elementwise loss where we parameterize the split and deletion rates in terms of
+the number of splits by t = 1 and the probability of deletion by t = 1 (i.e. “X1 -prediction”), denoting
+  Z,Gt
+Rt,i   (Xt ) for the number of split increments ahead of the i’th component, and ρZ,G    t,i (Xt ) ∈ {0, 1} for the
+                                                                                             t
+
+                         Z,Gt                                     θ                    θ
+i’th component of ρt (Xt ). These are parametrized by Rt,i (Xt ) ∈ (0, ∞) and ρt,i (Xt ) ∈ (0, 1) respectively.
+              Z,Gt ,base
+We write Ft,i            (Xt ) as the ‘base’ generator of a per-element conditional process along a single branch,
+steered to terminate (by t = 1) at the anchor a(i, Z, Gt ). This is the anchor at the end of the branch along
+which the i-th component of Xt is evolving (tracked by the branch indicator of the i-th component of the
+augmented state X̃t ). Our loss is then:
+
+                  LCBF (θ) = Et∼D[0,1],Z∼pZ ,(Xt ,Gt )∼pXt ,Gt |Z (dx,dg|z)
+                        Lt 
+                       hX                                                   
+                                   θ            Z,Gt            θ
+                                  Rt,i (Xt ) − Rt,i  (Xt ) log Rt,i (Xt )
+                         i=1
+                            Lt 
+                            X                                                                                      (1)
+                        +           − [ρZ,G t          θ                 Z,Gt                θ
+                                        t,i (Xt ) log ρt,i (Xt ) + (1 − ρt,i (Xt )) log(1 − ρt,i (Xt ))]
+                            i=1
+                            Lt 
+                            X                                                    i
+                                    base      Z,Gt ,base         θ,base
+                        +          Dt,Xt ,i
+                                            (Ft,i        (Xt ), Ft,i    (Xt ))     .
+                            i=1
+
+   Note that only Xt (and not Gt ) is input to the model, as Gt , like Z, is marginalized out in the training
+process per app. E.3.
+
+3.5    Training and Sampling
+Training proceeds exactly as is standard in flow matching, by stochastic gradient descent. We draw t ∼ D,
+                                                                                                             Z,Gt
+X1 ∼ q, Z ∼ pZ|X1 , and then draw X̃t = (Xt , Gt ) ∼ pt|Z (dx̃t |z). From Z, Xt , and Gt , we recover Rt,i        (Xt ),
+ Z,Gt                Z,Gt ,base
+ρt,i (Xt ), and Ft,i            (Xt ), and take gradient steps on the loss in equation (1).
+    We sample from the marginal paths by taking small steps in time. A trained model outputs element-
+                       θ                          θ,base
+wise predictions Rt,i    (Xt ), ρθt,i (Xt ), and Ft,i    (Xt ). For a step size ∆t, we first take a step on the base
+process according to the model’s learned expected generator, independently per element, just as in standard
+Generator Matching. For the branching and deletion part of each step, we calculate per-element split
+                           θ
+intensities hsplit (t) · Rt,i (Xt ) and deletion intensities hdel (t) · ρθt,i (Xt ), and we sample which elements split
+or delete within the step. Elements with deletion events are removed, and elements with split events are
+duplicated in-place. The trees and branch indicators have been marginalized out and are not considered when
+sampling.
+
+
+4     Results
+In order to evaluate the performance of Branching Flows on situations where length variation is crucial we
+consider the following four tasks: i) Atom position and type generation for small molecules (continuous and
+discrete), ii) Antibody heavy chain generation (discrete sequence only), iii) Protein backbones, comprising
+amino acid backbone ‘frames’ (Jumper et al., 2021) with Euclidean positions, SO(3) orientations and discrete
+amino acid labels (continuous, manifold and discrete) iv) Partially-latent all-atom protein structure and
+sequence co-design (continuous).
+
+
+                                                                5
+                     ● Mask
+                     ● Carbon
+                     ● Oxygen
+                     ● Nitrogen
+                     ● Hydrogen
+
+
+
+
+                     t=0                                                          t=1
+                                                    time
+
+
+
+
+Figure 3: QM9 Branching Flows sampling trajectories. A visualization of inference trajectories from
+a QM9-trained Branching Flows model. The final sampled molecule, when t = 1, is depicted on the right.
+At every inference step from t = 0 to t = 1, we draw the current xt state as colored points, with a small
+rightward displacement, which shows the branching and deletion history as xt is transported from a single
+element when t = 0 to the final sampled molecule. The color of the trails shows the atom type which begins
+as ‘Mask’ (in orange) and switches to concrete atoms as t → 1.
+
+
+4.1    QM9
+QM9. QM9 (Ramakrishnan et al., 2014) contains small organic molecules selected from the GDB (Generated
+Database) chemical space enumeration. We train Branching Flows to jointly generate atom coordinates
+and discrete labels; full data preprocessing, Branching Flows specification, and model/training details are
+in Appendix F.1. Figure 4 compares generated and data distributions (10k samples each) for molecule
+fingerprints, which encode molecule properties into a fixed-length bit vector, embedded into two-dimensions
+by UMAP (McInnes et al., 2020), showing no obvious differences. Also shown are histograms of atom counts
+and molecule properties, with some subtle departures, most visible in LogP and molecular weight. Using
+a Kolmogorov-Smirnov based statistic (1 − KSD ; see App. F.1) to quantify property agreement between
+samples and the data distribution (Figure 5), we also compare 10k samples from a fixed length oracle (matched
+in architecture, process, and training) which is provided with the correct sequence length at training time,
+and a sample from the data length at generation time; a fixed-length baseline ADiT Joshi et al. (2025); and
+from a QM9-trained ‘Transdimensional Jump’ diffusion model (Campbell et al., 2023).
+    Further, we use QM9 to explore the behavior of Branching Flows across the design space, modifying
+the way the trees and anchors are sampled, modifying the X0 size distribution, ablating splits, ablating
+(and oversampling) deletions, modifying the atom ordering, and considering fully permutation invariant
+model variants. As shown for a subset of models in Figure 4 and a larger set in Appendix Fig. 13,
+performance is robust across this large theoretically-valid design space, except where choices are made to be
+intentionally challenging for the model (e.g. randomized atom ordering). Further, the large design space
+allows domain-respecting choices that provide minor performance advantages.
+    We also consider a ‘molecule completion’ task, where some atoms are fixed (see Appendix section F.1.3).
+
+
+                                                     6
+In this instance, the Oracle length model has information that simply isn’t available at sampling time,
+because, conditioned on a subset of the molecule, the number of remaining atoms for each designable portion
+of the molecule isn’t known. Here, Branching Flows again performs close to this oracle, and outperforms
+(especially in distribution matching) a fixed-length model that attempts to use a simple heuristic length
+sampling strategy.
+
+4.2          Antibody Sequences
+We investigate a discrete sequence learning task: antibody amino acid sequence generation. We compare a
+Branching Flows model to an ‘oracle-length’ discrete flow matching model, which is trained knowing the true
+length, and sampled using a ‘true’ length from the data distribution. We also compare to a re-implementation
+of Edit Flows (Havasi et al., 2025). Dataset details, Branching Flows specification, and model/training details
+are in Appendix F.3. Figure 16 (Appendix) shows the distributions of statistics (App. F.3) from sequences
+generated by both Branching Flows and Edit Flows models, perplexity-over-time training dynamics, and
+seqUMAP (Hanke et al., 2022) representations of the 10 000 generated sequences. Overall, Branching Flows
+is close to the oracle length model, can learn sequence-position-specific amino acid frequencies (Figure 15,
+Appendix), and outperforms Edit Flows on property matching (Table 1 and Figure 16, Appendix).
+    Similar to QM9, we also consider a conditional ‘completion’ task for antibody sequences, where the model
+is required to fill in missing segments when their length is unknown. Here we similarly outperform Edit Flows,
+with performance closer to the Oracle Length model (which, again, uses information not usually available at
+inference time).
+
+
+   A                                                            Overlay                          Generated
+                               QM9
+
+
+
+
+                                                                                                                             # Carbons
+                                               # Carbons
+ UMAP 2
+
+
+
+
+          UMAP 1
+
+
+   B
+
+
+
+                   # Atoms             Log P               Molecular weight   H-bond acceptors               H-bond donors
+
+
+
+
+                   # Carbons         # Nitrogens             # Oxygens          # Fluorines                  # Hydrogens
+
+
+
+
+Figure 4: QM9 data vs Branching Flows samples. Panel A computes molecular fingerprints (using
+RDKit) and jointly embeds QM9 data and generated samples using UMAP. Left shows QM9-only embeddings,
+colored by the number of carbon atoms in each molecule; right shows generated samples, similarly colored,
+and center shows the overlap of QM9 (blue) vs Branching Flows generated samples (red), showing similar
+distributions. Panel B depicts property distributions from QM9 and Branching Flows generated samples,
+including atom counts, as well as a number of standard molecular descriptors computed with RDKit.
+
+
+
+
+                                                              7
+                          Model    JSDm↓   #Atoms   HBD       HBA      LogP      Mol. weight        #C       #H       #O         #N       #F      Validity         Unique
+                           ADiT    0.086    0.988   0.990     0.923    0.976            0.944      0.978    0.989    0.945      0.973    0.999     0.985 ±0.0024   0.979    Notes: All 800k (except ADiT)
+                 Multimodal FM*    0.063    0.993   0.981     0.964    0.967            0.931      0.988    0.985    0.988      0.980    0.996     0.989 ±0.0021   0.965
+  Transdimensional Jumps           0.120    0.870   0.866     0.832    0.833            0.883      0.815    0.856    0.925      0.855    0.968     0.978 ±0.0029   0.986
+                      BF Default   0.080    0.990   0.982     0.948    0.952            0.902      0.984    0.979    0.981      0.978    0.997     0.987 ±0.0023   0.973
+ BF Permutation Equivariant        0.092    0.987   0.992     0.963    0.976            0.871      0.983    0.983    0.991      0.981    0.994     0.985 ±0.0024   0.984
+ BF Proximity Weighted Tree        0.069    0.991   0.989     0.962    0.962            0.902      0.983    0.988    0.987      0.980    0.996     0.990 ±0.0020   0.973
+             BF X0 1+Poisson(17)   0.070    0.977   0.983     0.960    0.969            0.907      0.990    0.993    0.987      0.989    0.995     0.989 ±0.0020   0.973
+
+        MFM Length-conditional     0.191    0.956   0.958     0.960    0.970            0.858      0.982    0.922    0.967      0.971    0.991     0.984 ±0.0025   0.979
+               MFM Oracle length   0.064    0.991   0.972     0.994    0.981            0.954      0.973    0.996    0.993      0.988    0.999     0.987 ±0.0023   0.973
+                      BF Default   0.079    0.988   0.975     0.978    0.993            0.931      0.979    0.988    0.993      0.990    0.999     0.982 ±0.0027   0.979    Notes: All 400k
+
+
+
+ Figure 5: QM9: model behavior. Here we compare samples generated by Branching Flows (including a
+‘Default’ variant, and a number of variants described in App F.2). The top 7 rows show unconditional molecule
+ generation. We compare to fixed-length baselines ADiT (Joshi et al., 2025) and an architecture, process, and
+ training matched fixed-length Multimodal Flow Matching (MFM) variant, which are both provided with
+ the true length, and then with a variable length Transdimensional Jump Diffusion (Campbell et al., 2023).
+The bottom three rows show results from a ‘molecule completion’ task where part of the molecule is fixed.
+ Here we compare to a matched Oracle Length MFM model (note: this has length information that would
+ be unavailable for ‘completion’ tasks) and an MFM model that attempts to draw the completion length
+ so that the marginal length distribution is matched. Distribution-matching comparisons include a binned
+ multivariate Jensen-Shannon divergence (JSDm), and 1-KS statistics (used for columns 2 to 10).
+
+ A                                                                             B
+                                                                               UMAP 2
+
+
+
+
+                                                                                          UMAP 1
+
+ C               Oracle Length DFM vs Data              Branching Flows vs Data                     Oracle Length DFM vs Data           Branching Flows vs Data
+ Frequency
+
+
+
+
+Figure 6: Antibody generation distribution matching. A The perplexity, evaluated under an autoregres-
+sive LLM, of samples generated by Branching Flows vs an oracle-length discrete flow matching model (where
+the length for each sample is taken from a random real sequence). This is shown over training iterations. B
+two seqUMAP (Hanke et al., 2022) plots comparing the clustering of real data with the oracle-length samples
+and the Branching Flows samples, respectively. C Comparison of several distributions of the generated
+sequences with sequences from the validation data set.
+
+
+
+
+                                                                                           8
+Table 1: Distribution agreement (1 − KSD , higher is better) between properties of samples from each model
+vs. validation sequences. From left to right: Sequence Length, Diversity (within-samples min Cosine distance),
+Novelty (minimum edit distance to true sequence), CDR3 length, and AbNatiV ‘humanness’ score. Histograms
+of these properties are shown in Figure 6. Shown are results for an unconditional task where the entire
+sequence is generated, and a conditional task that generates multiple missing segments of the sequence. For
+the conditional task the ‘Oracle length’ model knows the length of each missing segment.
+
+                          Method            Length   Diversity   Novelty       CDR3 length   AbNatiV
+                          Oracle length      0.995     0.899      0.903           0.984        0.943
+        Unconditional     Branching Flows    0.986     0.894      0.888           0.989        0.931
+                          Edit Flows         0.989     0.713      0.770           0.983        0.769
+                          Oracle length      0.986     0.972      0.956           0.987        0.988
+        Conditional       Branching Flows    0.976     0.942      0.917           0.978        0.981
+                          Edit Flows         0.931     0.885      0.869           0.968        0.886
+
+
+4.3     Protein Structure and Sequence
+4.3.1    SE(3) equivariant backbone plus discrete sequence
+Starting with ChainStorm (Oresten et al., 2025), a multimodal flow matching model that jointly generates
+protein backbones and amino acid sequence labels, as a base model, we finetuned two variants: For
+‘BranchChain’, the designable residues are complete chains, randomly selected for masking during training,
+so it can generate chains unconditionally or it can generate chains conditioned on other fixed chains.
+BranchSegment’s conditioning mask during training is a random number of random-length contiguous
+segments, so multiple segments can be simultaneously designed during inference. Full setup and evaluation
+details are in Appendix F.4.
+
+
+                                                                           a                     b
+
+
+                      b
+                      a
+           c
+
+
+
+
+                                                                                                c
+
+
+
+
+Figure 7: Branching Flows protein samples. Top left inset shows pseudoMSA scTM refolding scores,
+and selected samples are shown (rainbow colored for single chains, and per-chain for dimers). To the right or
+below each is shown an overlay of the sample and the refolded structure (grey). Specifically, the three worst
+scTMs are depicted (labelled a, b, and c on the inset and the main panel) showing that the low scTMs are
+driven by unpredictability due to flexible linkers, or incorrect dimerization prediction.
+
+
+                                                       9
+Figure 8: Branching Flows protein sampling trajectories. Shown are snapshots from a sampling
+trajectory from BF-ChainStorm, with both the current state xt and the model’s prediction of the end state,
+xˆ1 . The trajectories are colored by chain, and each backbone residue is shown as three spheres (N, Cα, C).
+Here, two chains were fixed, and two chains were designable, with each designable chain starting from a
+single residue (arrow a in the first inset). The chains grow over time, and in this example the orange chain
+converges on two separate domains. Interestingly, during the intermediate flow state (t = 0.3, bracket b in
+the second inset), as the two domains resolve in xˆ1 , they are not connected to each other, and the model uses
+split events to build a complete linker between them by t = 1.
+
+
+    To investigate whether a Branching Flows protein model can generate samples with reasonable protein-like
+geometry, we sampled, without conditioning, 20 monomers and 20 dimers, discarding samples with chain
+breaks (one monomer and five dimers) and samples too short for meaningful evaluation (< 25 residues in the
+longest chain: five monomers, and 1 dimer). Using the ‘pseudoMSA refolding’ strategy (Oresten et al., 2025),
+we generated a pseudoMSA of 100 sequences for each design with ProteinMPNN (Dauparas et al., 2022),
+and evaluate the ‘self-consistency TM scores’ of a single refold, via Boltz2 (Passaro et al., 2025) from this
+pseudoMSA.
+    Figure 7 shows the scTM scores, most very close to 1, showing that our designs have geometry consistent
+with Boltz2. We also depict selected examples, for monomers and dimers, of BranchChain generated proteins
+and their refolds, specifically showing the three cases with low scTMs. For the two poorly refolded monomers,
+this is because the generated structure had one or more flexible linkers, and the individual domains were well
+refolded. For the poorly refolded dimer, this was because BranchChain generated two disconnected chains,
+and Boltz2 placed these adjacent. Overall, BranchChain generates samples with a variety of protein chain
+lengths, with plausible backbone geometry. Further, as can be seen in many of the samples in figure 7, the
+propensity of the ChainStorm base model to sample homodimers is preserved. This is interesting given that
+ChainStorm’s single attention head that governs symmetric oligomer sampling is primarily driven by chain
+lengths which are fixed in ChainStorm, but now stochastically generated in BranchChain.
+    For illustration purposes, we also finetuned a BranchChain variant with only a single x0 element per chain.
+Figure 8 shows steps along the sampling trajectory for a sample where two chains (blue and green) were
+fixed, and two chains were sampled. The orange chain, best seen through the lens of the model-predicted end
+state xˆ1 , highlights a key Branching Flows feature: at first, the designed chain converges upon two separate
+domains, with insufficient residues in between them for them to be linked. This is then progressively filled in
+by insertions, until a complete linker connects them as a single chain.
+    For BranchSegment we do not attempt quantitative evaluations, but we demonstrate that it is a promising
+solution to the ‘unknown length infix sampling’ problem. Taking a protein complex (PDB: 9IQP, Shcheblyakov
+
+
+                                                      10
+                                                                                                          Generated with RBD
+                  Nanobody
+
+
+
+
+        CDR3
+
+
+
+
+                                                                                                          Generated without RBD
+                             RBD
+
+
+                                                                    Generated
+                                                                      CDR3
+
+
+
+
+Figure 9: Branching Flows protein ‘infix’ samples. Depicted is the template PDB (9IQP, Shcheblyakov
+et al. (2025)) where only the CDR3 (green in the template) was designable, and the rest of the structure was
+fixed and conditioned upon. The top two rows of samples show generated CDR3s when they are generated in
+the context of the binding partner, and the bottom two rows show generations in the absence of the binding
+partner.
+
+
+et al. (2025)) of a nanobody and the SARS-CoV-2 receptor binding domain (RBD), we mask only the
+‘Complementarity Determining Region 3’ (CDR3) as designable, and we generate 20 samples from the
+RBD-bound complex, and 20 samples from the unbound nanobody alone. The sampled CDR3s had a broad
+length distribution (7 to 29 residues for bound, 7 to 40 unbound). For the bound samples, even though the
+side chain atom positions from the RBD were not provided to BranchSegment (it only sees backbone frames
+and amino acid labels) the designed CDR3s had no atomic clashes with the RBD side chain rotamers for
+15 out of 20 of the generated CDR3s. Some of the unbound CDR3s appear structurally plausible, but are
+extremely unlikely to occur naturally, which is not surprising since neither the base model nor BranchSegment
+have any antibody or nanobody-specific training (see fig 9).
+
+4.3.2    Partially-latent Protein Structure
+La Proteina (Geffner et al., 2025) uses ”partially-latent” Flow Matching where each residue in a protein chain
+is represented by its C-alpha coordinates, and an 8-dimensional latent encoding the residue label and the
+placement of other atoms, obtained via a Variational Autoencoder. We finetune Branching Flows into this by
+introducing split and deletion heads into the LD3 La Proteina model. Table 2 shows that the Branching
+
+
+Table 2: Branching La Proteina metrics. Designability, co-designability, and diversity (structure only,
+and structure & sequence) for N = 500 samples. Intervals are symmetric two-sigma Wald intervals for
+binomial proportions.
+
+         Sample set             MPNN1 designability       Co-designability   Div. str   Div. str+seq
+         Branching Flows LD3      0.990 ± 0.009            0.966 ± 0.016       128          215
+         La Proteina LD3          0.972 ± 0.015            0.952 ± 0.019       110          173
+
+
+
+                                                     11
+Flows finetune achieves excellent designability (via an MPNN-generated sequence), co-designability (sequence
+via the sampled latents), and diversity metrics.
+
+
+5     Related Work
+5.1    Edit Flows
+Havasi et al. (2025) describe Edit Flows, a method for varying-dimensionality generation of discrete sequences.
+Edit Flows works by parameterizing the rates of edit operations (insert, delete and substitute). During
+training, an auxiliary alignment process is introduced. This entails adjoining to the alphabet a null token ε
+such that the sequence length of X0 is the same as the sequence length of X1 . One denotes this new space
+by X × Z. Then, transitions in this augmented space are interpreted as either insertions (swapping ε to
+a token in the alphabet), deletions (swapping a token in the alphabet for ε) or a substitutions (swapping
+two tokens in the alphabet). The model only sees t and X , and the marginal rates of a CTMC on X are
+learnt by training against a CTMC on X × Z. Edit Flow’s main contribution is proving, for the discrete
+case, that you can marginalize over this time-dependent latent process. In Branching Flows we sample a
+non-time-dependent latent that fully specifies how elements in X0 will map, via splits or deletions, to elements
+in X1 , allowing us to extend beyond discrete states, and affording flexibility in how the sample paths are
+constructed. Furthermore, to extend Edit Flows to a continuous setting one would have to parametrize and
+learn a flexible distribution over insertions into a continuous space, which is often hard in practice. Later,
+One Flow (Nguyen et al., 2025) uses the approach of Edit Flows to allow the interleaving of images and text
+by inserting ‘image tokens’.
+
+5.2    Transdimensional jumps
+Transdimensional jump diffusion (Campbell et al., 2023) models continuous-valued variable-cardinality states.
+Between jumps, a base SDE evolves the continuous coordinates, while at jump times, the dimension changes
+by one. In the forward direction (data noising — diffusion models adopt the opposite convention to flow
+matching), one component is deleted at a specified rate, chosen such that the forward process will terminate
+at a single surviving component.
+    The time reversal of the forward process is again a jump diffusion process, but where elements are inserted
+into the state, and a neural network parametrizes the insertion state and post-insertion distribution of the
+inserted element. One challenge is that, unlike Branching Flows’s ‘split’ mechanism, the insertion distribution
+does not have a simple form, and any tractable approximation used in practice (e.g. a Gaussian) can cause a
+mismatch between the conditional and marginal process.
+
+5.3    DrugFlow
+In Schneuing et al. (2025) a trans-dimensional model for small molecule generation is presented. It works
+by introducing a virtual atom type whose coordinates are set to the center of mass of the ligand and which
+have no bonds. During training the training data is augmented by adding nvirt ∼ U ({0, 1, . . . , Nmax }) virtual
+nodes, to allow the model to learn to set some atom categories to the virtual category. The model is
+thus deletion-only and requires specifying a priori Nmax which leads to a fixed upper bound on generated
+molecule size. This contrasts to Branching Flows, which can generate arbitrary-length objects and allows
+both insertions and deletions. Furthermore, elements in the virtual category are retained in the flow and
+evolve under it (although their bond types are set to ‘None’), which forces model computation to always be
+done on the maximum number of elements for the specific molecule being generated.
+
+
+6     The Design Space of Branching Flows
+The ‘design space’ of fixed-length element-wise Generator Matching approaches is already large (encompassing
+almost all diffusion and flow matching methods), and Branching Flows layers element splitting and deletion
+atop this, necessarily expanding the design space further.
+
+
+                                                       12
+   Some choices are structurally dictated by the task. For example, if the samples are ordered sequences,
+then the sampled trees must be planar (ie. coalescing only adjacent elements), but if the samples are sets of
+elements being modelled with a permutation-equivariant model, then no such constraint is required. Further,
+the trees can enforce useful structural constraints: for example, if you are modeling protein sequences with
+multiple chains and you wish to directly control the number of chains, then during training you prevent the
+coalescence of any elements from different chains.
+   Then there are choices that are not fully dictated by the task, but where there is often a predictable
+inductive benefit, such as averaging for anchor choices in most continuous tasks, or preferring to merge
+elements that are spatially close during tree construction, both of which reduce average drift.
+   Just as in standard diffusion and flow matching, however, there are also choices that are not dictated by
+the problem structure at all, such as the hazard distributions (where mostly splits very close to t = 1 should
+be avoided), and choices that involve computational tradeoffs, such as increasing the X0 length, increasing the
+volume of deletions, or using a pure-deletion model (which all increase the Xt length and thus, quadratically,
+the training compute).
+
+
+7    Discussion
+We have shown that Branching Flows is a capable ‘distribution-learner’ of multimodal sequences that vary in
+length, addressing a previously-unsolved fundamental problem in generative modeling. For example it is, to
+our knowledge, the first method that can sample an infix of unknown length from a multimodal sequence.
+For now, we restrict ourselves to demonstrating that Branching Flows works in a variety of domains, rather
+than extensive comparisons and benchmarks on downstream tasks, as performance on benchmarks is often
+more sensitive to practically useful but theoretically uninteresting domain-specific adjustments to the model
+and training details, which is orthogonal to the purpose of this manuscript.
+    For the QM9 small-molecule dataset, we compare samples from our Branching Flows-trained model
+with those from the Transdimensional Jump Diffusion model of Campbell et al. (2023), showing favorable
+distribution matching for Branching Flows. We suspect this difference is attributable to two things. Firstly,
+transdimensional jump diffusion spawns elements at a position that is, in its conditional process, coupled
+to an element in the data distribution. While the conditional distribution of the spawn point is Gaussian
+conditioned on the corresponding X1 element, the marginal distribution during inference is a (possibly infinite)
+mixture of Gaussians, which is challenging to approximate. Branching Flows avoids this by spawning new
+elements via a splitting mechanism that, conditioned on Xt is independent of X1 . Secondly, transdimensional
+jump diffusion handles discrete atom types by converting them to continuous vectors. In other contexts, this
+does not compare favorably to discrete character diffusion models (Sahoo et al., 2024).
+    For the antibody sequence modeling problem, we compare Branching Flows to an oracle-length model.
+During inference, the oracle length is sampled from the data distribution. Both the training dynamics of
+Branching Flows, and the ability to match the data distribution, are similar to a model that has been provided
+the true length. Edit Flows (Havasi et al., 2025), modeling variable length discrete sequences, is a natural
+comparator for the antibody sequence modeling problem. Here the model architectures are matched between
+Branching Flows and Edit Flows, where the only difference is that the Edit Flows insertion head is as large as
+the alphabet size, whereas Branching Flows only needs one splitting rate per element. While we see favorable
+performance of Branching Flows, one caveat is that this is our own Edit Flows implementation since, at the
+time of writing, there was no reference implementation provided by the authors.
+    As far as we are aware ‘BranchSegment’ is the first generative model that can perform ‘unknown-length
+infix sampling’ for proteins, where the backbone is constrained either side of the designable region, and
+the length of the designed segment is determined by the model. In practice, current generative models
+must use a range of pre-sampled lengths, with post-sampling filters to select from these, and non-generative
+models could perform sequence search on a surrogate objective (e.g. via a folding model). Neither will
+provide distribution-matching, and both are computationally expensive. Further, the ‘pre-sampled length’
+strategy required by fixed-length flow and diffusion models can combinatorially explode if there are multiple
+sequentially non-contiguous but spatially-interacting segments that need to be designed, which would be the
+case during protein-protein interface design or re-design.
+    One practically useful feature, demonstrated with ‘BranchChain’ and ‘BranchSegment’ is that Branching
+
+
+                                                      13
+Flows can be finetuned into an existing model. Three days on a single GPU (NVIDIA RTX 6000 Ada) was
+sufficient. This suggests that, even though the base model was trained via fixed-length flow matching, the
+internal representations required to learn the branching and deletion process may already be present. This
+would be extremely useful if it extends to other models, allowing large models with high pretraining cost to
+be repurposed with Branching Flows.
+    If the elements are unordered, then Branching Flows can still be used, with adjustments, for example
+with the model being equivariant to permutations of the elements. Initial experimentation in this setting
+suggests that such models exhibit slower initial training, but their eventual performance is similar to those
+where an ordering is imposed.
+    Branching Flows is, to our knowledge, the first ‘variable length Generator Matching’ method, and we
+anticipate that there is a large design space of alternatives, including methods that avoid the ‘splitting’
+mechanism and instead spawn elements at points in space controlled by the model, or from some fixed base
+distribution. Using the QM9 dataset, we have begun a systematic exploration of model behavior across
+the Branching Flows design space, but this should be extended to other domains, and compared to other
+potential variable length Generator Matching methods.
+
+
+8    Acknowledgments
+This project received support from the Swedish Research Council (2024-00390 and 2023-02516) and the
+Knut and Alice Wallenberg Foundation (2024.0039) to B.M. Development of key dependencies (e.g. https:
+//github.com/MurrellGroup/Onion.jl) used in this work was enabled by the Berzelius resource provided
+by the Knut and Alice Wallenberg Foundation at the National Supercomputer Centre. AI disclosure: GPT5
+was used for initial drafting of some sections, which were rewritten and checked by the authors.
+
+
+References
+Albano, G. and Giorno, V. (2020). Inference on the effect of non homogeneous inputs in Ornstein-Uhlenbeck
+  neuronal modeling. Mathematical Biosciences and Engineering, 17(1):328–348.
+Billera, L., Nordlinder, H. N., and Murrell, B. (2025). Time dependent loss reweighting for flow matching
+  and diffusion models is theoretically justified.
+Billera, L., Oresten, A., Stålmarck, A., Sato, K., Kaduk, M., and Murrell, B. (2024). The continuous language
+  of protein structure. bioRxiv.
+Buttenschoen, M., Morris, G. M., and Deane, C. M. (2024). Posebusters: Ai-based docking methods fail to
+  generate physically valid poses or generalise to novel sequences. Chemical Science, 15(9):3130–3139.
+Campbell, A., Harvey, W., Weilbach, C., Bortoli, V. D., Rainforth, T., and Doucet, A. (2023). Trans-
+  dimensional generative modeling via jump diffusion models. arXiv.
+Dauparas, J., Anishchenko, I., Bennett, N., Bai, H., Ragotte, R. J., Milles, L. F., Wicky, B. I. M., Courbet,
+ A., de Haas, R. J., Bethel, N., Leung, P. J. Y., Huddy, T. F., Pellock, S., Tischer, D., Chan, F., Koepnick,
+ B., Nguyen, H., Kang, A., Sankaran, B., Bera, A. K., King, N. P., and Baker, D. (2022). Robust deep
+ learning–based protein sequence design using proteinmpnn. Science, 378(6615):49–56.
+Dunbar, J. and Deane, C. M. (2016). Anarci: antigen receptor numbering and receptor classification.
+ Bioinformatics, 32(2):298–300.
+Felsenstein, J. (1981). Evolutionary trees from dna sequences: a maximum likelihood approach. Journal of
+  molecular evolution, 17(6):368–376.
+Gat, I., Remez, T., Shaul, N., Kreuk, F., Chen, R. T. Q., Synnaeve, G., Adi, Y., and Lipman, Y. (2024).
+ Discrete flow matching. ArXiv, abs/2407.15595.
+Geffner, T., Didi, K., Cao, Z., Reidenbach, D., Zhang, Z., Dallago, C., Kucukbenli, E., Kreis, K., and Vahdat,
+ A. (2025). La-proteina: Atomistic protein generation via partially latent flow matching.
+
+
+                                                     14
+Hanke, L., Sheward, D. J., Pankow, A., Vidakovics, L. P., Karl, V., Kim, C., Urgard, E., Smith, N. L.,
+ Astorga-Wells, J., Ekström, S., Coquet, J. M., McInerney, G. M., and Murrell, B. (2022). Multivariate
+ mining of an alpaca immune repertoire identifies potent cross-neutralizing sars-cov-2 nanobodies. Science
+ advances, 8(12):eabm0220.
+Havasi, M., Karrer, B., Gat, I., and Chen, R. T. Q. (2025). Edit flows: Flow matching with edit operations.
+ ArXiv, abs/2506.09018.
+Holderrieth, P., Havasi, M., Yim, J., Shaul, N., Gat, I., Jaakkola, T., Karrer, B., Chen, R. T. Q., and
+ Lipman, Y. (2024). Generator matching: Generative modeling with arbitrary markov processes. ArXiv,
+ abs/2410.20587.
+Jordan, K., Jin, Y., Boza, V., You, J., Cesista, F., Newhouse, L., and Bernstein, J. (2024). Muon: An
+  optimizer for hidden layers in neural networks.
+Joshi, C. K., Fu, X., Liao, Y.-L., Gharakhanyan, V., Miller, B. K., Sriram, A., and Ulissi, Z. W. (2025).
+  All-atom diffusion transformers: Unified generative modelling of molecules and materials.
+Jumper, J., Evans, R., Pritzel, A., Green, T., Figurnov, M., Ronneberger, O., Tunyasuvunakool, K., Bates,
+  R., Žı́dek, A., Potapenko, A., Bridgland, A., Meyer, C., Kohl, S. A. A., Ballard, A. J., Cowie, A., Romera-
+  Paredes, B., Nikolov, S., Jain, R., Adler, J., Back, T., Petersen, S., Reiman, D., Clancy, E., Zielinski, M.,
+  Steinegger, M., Pacholska, M., Berghammer, T., Bodenstein, S., Silver, D., Vinyals, O., Senior, A. W.,
+  Kavukcuoglu, K., Kohli, P., and Hassabis, D. (2021). Highly accurate protein structure prediction with
+  AlphaFold. Nature, 596(7873):583–589.
+
+Kovaltsuk, A., Leem, J., Kelm, S., Snowden, J., Deane, C. M., and Krawczyk, K. (2018). Observed antibody
+  space: A resource for data mining next-generation sequencing of antibody repertoires. The Journal of
+ Immunology, 201(8):2502–2509.
+Lin, Y. and AlQuraishi, M. (2023). Generating novel, designable, and diverse protein structures by equivariantly
+  diffusing oriented residue clouds.
+
+Lipman, Y., Havasi, M., Holderrieth, P., Shaul, N., Le, M., Karrer, B., Chen, R. T. Q., Lopez-Paz, D.,
+  Ben-Hamu, H., and Gat, I. (2024). Flow matching guide and code. ArXiv, abs/2412.06264.
+McInnes, L., Healy, J., and Melville, J. (2020). Umap: Uniform manifold approximation and projection for
+ dimension reduction. ArXiv.
+Nguyen, J., Havasi, M., Berrada, T., Zettlemoyer, L., and Chen, R. T. Q. (2025). Oneflow: Concurrent
+ mixed-modal and interleaved generation with edit flows. ArXiv.
+Oresten, A., Sato, K., Stålmarck, A., Billera, L., Nordlinder, H. N., Ryder, J. C., Kaduk, M., and Murrell, B.
+ (2025). Spontaneous emergence of symmetry in a generative model of protein structure. bioRxiv.
+Passaro, S., Corso, G., Wohlwend, J., Reveiz, M., Thaler, S., Somnath, V. R., Getz, N., Portnoi, T., Roy, J.,
+  Stark, H., Kwabi-Addo, D., Beaini, D., Jaakkola, T., and Barzilay, R. (2025). Boltz-2: Towards accurate
+  and efficient binding affinity prediction. BioRxiv.
+Peebles, W. and Xie, S. (2023). Scalable diffusion models with transformers. ArXiv.
+Ramakrishnan, R. (2024). Qm9pack: A python package for data-mining the qm9 dataset.
+
+Ramakrishnan, R., Dral, P. O., Rupp, M., and Von Lilienfeld, O. A. (2014). Quantum chemistry structures
+  and properties of 134 kilo molecules. Scientific data, 1(1):1–7.
+Ramon, A., Ali, M., Atkinson, M., Saturnino, A., Didi, K., Visentin, C., Ricagno, S., Xu, X., Greenig, M.,
+  and Sormanni, P. (2024). Assessing antibody and nanobody nativeness for hit selection and humanization
+ with AbNatiV. Nature Machine Intelligence, 6:74–91.
+
+
+
+
+                                                      15
+Sahoo, S. S., Arriola, M., Schiff, Y., Gokaslan, A., Marroquin, E., Chiu, J. T., Rush, A., and Kuleshov, V.
+  (2024). Simple and effective masked diffusion language models. ArXiv.
+Schneuing, A., Igashov, I., Dobbelstein, A. W., Castiglione, T., Bronstein, M., and Correia, B. (2025).
+  Multi-domain distribution learning for de novo drug design. ArXiv, abs/2508.17815.
+
+Shcheblyakov, D. V., Favorskaya, I. A., Dolzhikova, I. V., Korobkova, A. I., Alekseeva, I. A., Esmagambetov,
+  I. B., Voronina, O. L., Tukhvatulin, A. I., Zubkova, O. V., Derkaev, A. A., Ryabova, E. I., Iliukhina,
+  A. A., Zorkov, I. D., Grousova, D. M., Reshetnikov, D. A., Ryzhova, N. N., Ermolova, E. I., Kunda, M. S.,
+  Matyuta, I. O., Boyko, K. M., Popov, V. O., Logunov, D. Y., Sluchanko, N. N., and Gintsburg, A. L.
+  (2025). Ultra-potent rbm-specific single-domain antibody broadly neutralizes multiple sars-cov-2 variants
+  with picomolar activity. International Journal of Biological Macromolecules, page 145386.
+
+Su, J., Lu, Y., Pan, S., Murtadha, A., Wen, B., and Liu, Y. (2023). Roformer: Enhanced transformer with
+  rotary position embedding. ArXiv.
+Tong, A., Fatras, K., Malkin, N., Huguet, G., Zhang, Y., Rector-Brooks, J., Wolf, G., and Bengio, Y. (2024).
+  Improving and generalizing flow-based generative models with minibatch optimal transport. ArXiv.
+
+Turnbull, O. M., Oglic, D., Croasdale-Wood, R., and Deane, C. M. (2024). p-iggen: a paired antibody
+  generative language model. Bioinformatics, 40(11):btae659.
+van Kempen, M., Kim, S. S., Tumescheit, C., Mirdita, M., Lee, J., Gilchrist, C. L. M., Söding, J., and
+  Steinegger, M. (2024). Fast and accurate protein structure search with Foldseek. Nature Biotechnology,
+  42(2):243–246.
+
+
+
+A     Z sampling schemes
+Here we outline concrete schemes for sampling Z := (X1+ø , X0 , T , A), starting from X1 , that we use in our
+empirical examples below. Some datasets have elements that are naturally grouped (e.g. proteins, grouped
+by chain), and one can construct Z to respect these groupings, where it makes sense to do so (see section 4.3
+for an example). In the case where there is only one group, all elements have the same group index. Further,
+if any elements are ‘fixed’ (e.g. in the protein example below, by a conditioning mask), then any elements
+with a fixed element between them in the sequence must belong to a different group.
+
+A.1     Initial Distribution: X0 ∼ D0 |(X1 = x1 )
+To sample X0 we need to sample the number of elements, and the state of each element. While in general the
+state of X0 elements can be coupled to X1 , here we only concretely explore schemes where each X0 element is
+independently sampled from a base distribution, which is a ‘masked token’ for all discrete state components,
+a standard isotropic Gaussian for all continuous components, and uniform samples on SO(3) for rotations.
+    To sample the X0 length, we use:
+
+                                         ℓgroup
+                                          0     ∼ 1 + Poisson(λgroup ),
+
+where in many cases λgroup is 0, meaning X0 starts with a single element (or one per group).
+
+A.2     Deletions: X1+ø ∼ Dø |(X1 = x1 , X0 = x0 )
+Sampling X1+ø ∼ Dø |(X1 = x1 , X0 = x0 ) includes how many ‘to-be-deleted’ elements are introduced, where
+they are introduced in the sequence, and what their state is, all which can be flexibly chosen. In what we
+think will provide a better learning target, we consider schemes where elements of X1 are duplicated, and
+their state copied. In some cases it also might sense to modify the state, such as enforcing that ‘to-be-deleted’
+discrete states are always masked tokens.
+
+
+
+                                                       16
+   Importantly, deletions are chosen such that ℓgroup
+                                                  1    ≥ ℓgroup
+                                                          0     for all groups. To ensure this, one scheme we
+use is to specify a deletion rate dr ≥ 1, and draw the number of to-be-deleted elements with
+
+                               delgroup = Poisson(max(ℓgroup
+                                                       0     , ℓgroup
+                                                                1     )dr − ℓgroup
+                                                                             1     )
+
+delgroup elements are then sampled, uniformly with replacement, from the elements from the matching group
+of X1 , and inserted, uniformly, either side of X1 template element, inheriting its state.
+    Another scheme we use, only when ℓgroup0    = 1, is to take each element in X1 and duplicate it, inserting
+that randomly on either side.
+
+A.3     Forest: T ∼ DT |(X1+ø = x+ø
+                                 1 , X0 = x0 )
+We need ℓgroup
+          0    trees in T (i.e. one tree per X0 element). Since the trees must be planar, we adopt a backward
+coalescence scheme that starts with the elements of X1+ø and uniformly selects adjacent pairs that belong to
+the same group, coalescing them and replacing the pair with a single node. This proceeds until there are only
+ℓ0 remaining elements, which become the root of each tree that is associated, maintaining the order, with the
+elements of X0 .
+
+A.4     Internal Anchors: AI ∼ D|(X1+ø = x+ø
+                                          1 , X0 = x0 , T )
+Anchors control the conditional process along branches, guiding each element so that it would terminate,
+were t to reach 1, at the anchor. Along terminal branches, the anchors are equal to the elements of X1+ø , but
+along internal branches we have freedom in how we construct them.
+   Consider a path along one tree from the root to a single leaf. An element drifts, along this path, towards
+one anchor after another, changing each time a split event occurs. If the anchors change too erratically,
+the process will be difficult to learn. One principle is to sample anchors that avoid, as much as possible,
+high-velocity changes.
+   Since anchors can be sampled conditioned on X1+ø , one convenient approach is to specify an anchor
+merging distribution p(aparent |achild1 , achild2 , T ) and recursively determine the anchors from leaves to root.
+This is depicted as m(·, ·) in figure 2. Since ordered sequences of continuous values (especially for spatial
+positions) often exhibit strong autocorrelation with similar values for neighboring elements but discrete values
+typically do not, the anchor merging schemes can differ depending on whether the state components are
+continuous or discrete. For our empirical investigations, we use:
+
+    • Continuous (Rn ): mean of achild1 and achild2 , weighted by the number of descendants of each child.
+    • Manifold: Geodesic interpolation between achild1 and achild2 , weighted by the number of descendants of
+      each child.
+    • Discrete: All internal anchors are set as a mask/dummy token.
+
+    An alternative choice which we have explored, but not used in our examples below, is copying a random
+child (with probability optionally weighted by some function of the number of descendants of each child).
+
+
+B       Counting and Deletion Process Flow Matching
+We first describe Counting Flows and Deletion Flows, which we will use to construct Branching Flows.
+
+B.1     Counting Flows
+B.1.1    Conditional distributions
+We first introduce ‘Counting Flows’: flow matching over a Poisson counting process that generates samples
+from the space of non-negative integer ‘counts’ via a conditional process that repeatedly increments by 1 to
+terminate at an observed count zc by t = 1. This will later be repurposed for Branching Flows to model the
+counts of ”splitting events” ahead of a node at time t, but we present it here in isolation.
+
+
+                                                        17
+   Let Hinc be a hazard distribution with no atom at 1 supported on [0, 1], implying that SHinc (1) =
+1 − FHinc (1) = 0. Since SHinc (t) is the probability of the event not occurring by time t, this implies the event
+occurs almost surely by t = 1. The hazard rate associated to Hinc is given by
+                                                              fHinc (t)
+                                               hinc (t) =                 .
+                                                            1 − FHinc (t)
+We also note that since                 Z t
+                                              h(s)ds = − log(1 − FHinc (t)),
+                                         0
+a hazard h(t) ≥ 0 gives rise to a hazard distribution supported on [0, 1] with no atom at 1 as long as
+                                               Z 1
+                                                   h(t)dt = ∞.
+                                                    0
+
+Conditioned on an observed count zc we construct a time-inhomogeneous CTMC on {0, 1, . . . , zc } with rates
+
+                                   Qzt c (xt + 1|xt ) = (zc − xt )hinc (t)I{xt <zc } ,
+
+and Qzt c (xt |xt ) = −Qzt c (xt + 1|xt ), with Qzt c (·|xt ) = 0 otherwise.
+    For any t, the increment rate is thus proportional to the number of increments remaining, and the process
+will almost surely terminate at zc .
+    With Rtzc = zc − xt the remaining increments, and Rtθ a neural network’s prediction of the remaining
+increments, then
+
+                                        DR (Rtzc , Rtθ ) = Rtθ − Rtzc log Rtθ                                  (2)
+is a valid loss under an appropriately scaled time-dependent linear parametrization (Billera et al., 2025).
+    It follows that sampling single-increment independent and identically distributed unordered event times
+from Hinc corresponds to sampling from the above CTMC, and for a given t, xt , zc we can efficiently sample
+the waiting time until the next increment event.
+Lemma B.1.1. Let T1 , T2 , . . . , Tn ∼ H be independent samples from the hazard distribution H, with
+cumulative distribution function FH (t) and hazard h(t). Define
+                                                          n
+                                                          X
+                                                 Xt :=            I{Ti ≤t} .
+                                                            i=1
+
+Conditioned on Xt = xt , there are exactly n − xt remaining events. Denote R := n − xt . It holds that
+
+                                  P[Xt+δ = xt + 1|Xt = xt ] = Rh(t)δ + o(δ).
+
+Proof. Let Tt+ := min{Ti : Ti > t} denote the arrival time of the next jump at time t. Condition on the
+specific at risk index set A = {i : 1 ≤ i ≤ n, Ti > t}, corresponding to |A| = R remaining events. Then for
+any i ∈ A we have
+                                                            S(t + δ)
+                  pδ := P(t < Ti ≤ t + δ | Ti > t) = 1 −
+                                                             S(t)
+                                                            S(t) + δS ′ (t) + o(δ)
+                                                        =1−                        = h(t)δ + o(δ),
+                                                                    S(t)
+noting that S ′ (t) = −h(t)S(t). By independence, the number of jumps in (t, t + δ] among the R at-risk units
+is Binomial(R, pδ ), and thus
+
+                                P(Xt+δ = xt + 1 | Xt = xt ) = Rpδ (1 − pδ )R−1 .
+
+Since pδ = h(t)δ + o(δ) = O(δ)
+
+                               (1 − pδ )R−1 = 1 − (R − 1)pδ + O(p2δ ) = 1 + o(1),
+
+
+                                                             18
+it follows
+                   P(Xt+δ = xt + 1 | Xt = xt ) = R(h(t)δ + o(δ))(1 + o(1)) = Rh(t)δ + o(δ).
+
+                                                            Pzc
+Corollary B.1.2. Fix zc ∈ N≥0 and define Xt =                    i=1 I{Ti ≤t} . Then it holds that Xt evolves as a CTMC
+with rate matrix
+
+                                     Qzt c (xt + 1|xt ) = (zc − xt )h(t)I{xt <zc } ,
+
+and Qzt c (xt |xt ) = −Qzt c (xt + 1|xt ), with Qzt c (·|xt ) = 0 otherwise. In other words, if the event times are
+distributed according to H, then counting the events that have occurred up until the current time out of zc
+total events corresponds to the counting flow process conditioned on zc , starting at zero.
+
+B.1.2    Interarrival Times
+Theorem B.1.3. Fix n ≥ 1, and let T1 , . . . , Tn ∼ H where H is a hazard distribution having cumulative
+distribution function FH (t) and survival function SH (t) = 1 − FH (t). Set
+                                                            n
+                                                            X
+                                                  Xt =                I{Ti ≤t}
+                                                                i=1
+
+and let Tt+ := min{Ti : Ti > t}. Let Vt = (Tt+ |Xt = xt ), and define Wt = Vt −t as the conditional inter-arrival
+time for the next arrival, conditioned on xt preceding arrivals.
+    Denote R := n − xt for the remaining number of events, given that xt events already happened and that
+there are n events total. Then for each t, the quantile function of Vt is given by
+                                                                                      1
+                                       FV−1
+                                          t
+                                                   −1
+                                            (u) = FH  (1 − SH (t)(1 − u) R ),
+       −1
+where FH  (u) := inf{y : FH (y) ≥ u} is the quantile function for H. In particular, if U ∼ Unif(0, 1), then
+                                                                     
+                                        d   −1                      1
+                                   Wt = FH       1 − SH (t)(1 − U ) R − t.
+
+Proof. Let T1 , . . . , TR ∼ H i.i.d. denote the R := n − xt arrival times exceeding t and fix t ∈ (0, 1). For y ≥ t,
+we have
+                                                          FH (y) − FH (t)   SH (t) − SH (y)
+                           Gt (y) := P(Ti ≤ y | Ti > t) =                 =                 .
+                                                            1 − FH (t)           SH (t)
+By independence,
+                                                                                             R
+                                                                            R        SH (y)
+                                P(Vt ≥ y) = P(Ti ≥ y | Ti > t) =                                   .
+                                                                                     SH (t)
+
+The quantile function is FV−1
+                            t
+                              (u) = inf{y : FVt (y) ≥ u}. It holds that
+                                                      R
+                                              SH (y)                                                   1
+                   FVt (y) = u ⇐⇒ 1 −                       = u ⇐⇒ FH (y) = 1 − SH (t)(1 − u) R ,
+                                              SH (t)
+which allows us to conclude
+                                                                                      1
+                                       FV−1
+                                          t
+                                                   −1
+                                            (u) = FH  (1 − SH (t)(1 − u) R ).
+Let U ∼ Unif(0, 1). It is well known that passing U to the quantile function recovers the original distribution:
+                                                            d
+                                                       Vt = FV−1
+                                                               t
+                                                                 (U )
+
+so since Wt = Vt − t, we have                                       
+                                         d  −1                     1
+                                      Wt = FH   1 − SH (t)(1 − U ) R − t.
+
+
+
+                                                                 19
+Corollary B.1.4. Fix zc ≥ 1 and let Xt be a counting process with hazard distribution H. Condition on
+Xt = xt , where xt < zc . Then there are zc − xt remaining events and the waiting time until the next event
+has distribution                                                    1
+                                                                        
+                                      d   −1
+                                  Wt = FH      1 − SH (t)(1 − U ) zc −xt − t
+
+where U ∼ Unif(0, 1). This allows us to efficiently sample the next waiting time given t, xt and zc .
+
+B.1.3    Marginal Generator
+Let Zc ∼ pZc (dzc ) and Qzt c specify a conditional on Zc = zc rate matrix of the counting flow process,
+
+                                     Qzt c (xt + 1|xt ) = h(t)(zc − xt )I{xt <zc } ,
+
+and Qzt c (xt |xt ) = −Qzt c (xt + 1|xt ), with Qzt c (·|xt ) = 0 otherwise. We will recast this in terms of a time-
+dependent jump kernel (see Appendix E.1). This specifies a conditional process Xt |Zc = zc .
+   The time-dependent jump kernel characterizing the counting process is
+
+                                      Qzt c (dy; xt ) = h(t)(zc − xt )δxt +1 (dy),
+
+corresponding to jumping from xt to xt + 1 with rate h(t)(zc − xt ). It holds that all remaining events will occur
+by t = 1 almost surely. Using the notion of a time-dependent linear parametrization (Billera et al., 2025), we
+can parametrize the infinitesimal generator corresponding to the jump process above by Rtzc (x) = zc − x, and
+have a valid conditional generator matching loss be given by
+
+                           Lcgm (θ) = EZc ∼pZc ,Xt ∼pt|Zc (dx|zc ) [D(RtZc (Xt ), Rtθ (Xt ))],
+
+where Rtθ (xt ) is emitted by the model for each realization xt of Xt , and D is a Bregman divergence. Note
+that the loss is minimized by the parameterization of the marginal generator, which coincides by linearity
+with the posterior averaged parameterization of the conditional generator
+
+                                Rt (xt ) = EZc ∼pzc (dzc |xt ) [RtZc (xt )] = µzc |xt − xt ,
+
+setting µzc |xt := EZc ∼pzc (dzc |xt ) [Zc ]. The parameterization emitted by the model Ftθ (xt ) corresponds to a
+time-dependent jump kernel
+                                              Qt (dy|xt ) = h(t)Rtθ (xt )δxt +1 (dy).
+The sampling procedure corresponding to the model-emitted jump kernel is
+                                             (
+                                               xt     with probability 1 − ∆t · h(t)Rtθ (xt ),
+            X0 ∼ p0 ,    (Xt+∆t |Xt = xt ) =
+                                               xt + 1 with probability ∆t · h(t)Rtθ (xt ),
+
+and when Ftθ = Ft we have Xt ∼ pt (dx) as ∆t → 0.
+
+B.2     Deletion Flows
+We also describe a CTMC in the state space S = {0, 1}, where 0 is ‘present’ and 1 is ‘deleted’. Let Hdel be a
+hazard distribution supported on [0, 1] with no atom at 1, with its associated hazard rate
+                                                               fHdel (t)
+                                                hdel (t) =
+                                                             1 − FHdel (t)
+We represent the conditional probability of a deletion by t = 1 with Zd ∈ {0, 1}. This determines the
+conditional rate QZ
+                  t (x|xt ), defined by:
+                   d
+
+
+
+                             QZ
+                              t (1|0) = Zd hdel (t)
+                               d
+                                                          and     QZ d         Zd
+                                                                   t (0|0) = −Qt (1|0),
+
+along with QZ
+            t (·|xt ) = 0 for all other values of xt . Conditional on Zd = 1, corresponding to a deleted element,
+              d
+
+
+the process Xt |(Zd = 1) will terminate in deletion by t = 1 with probability 1. Let ρzt d = zd and ρθt be a
+neural network’s prediction of the probability of deletion by time t. Then
+
+
+                                                             20
+                                    Dρ (ρzt d , ρθt ) = −[zd log(ρθt ) + (1 − zd ) log(1 − ρθt )]
+is a valid, per-term, conditional generator matching loss under an appropriately scaled time-dependent linear
+parameterization (Billera et al., 2025).
+Remark B.2.1. The generator and the interarrival times obtained from having one or zero remaining events
+for counting flows will coincide for deletion flows.
+
+B.2.1    Branching Flows
+We construct Branching Flows with split and deletion events. The hazard rate of split events is defined
+identically to that of the increments in Counting Flows. For splits, the waiting time until the next event
+will coincide with that in Theorem B.1.3, where the number of remaining split events ahead of each node
+corresponds to the number of remaining increments in Counting Flows. Deletions are then exactly as in
+Deletion Flows.
+
+
+C       Branch tracking, splits, and deletions
+We identify a branch with the node ‘ahead’ of it (in the root-to-leaf, t = 0 to t = 1 direction), and
+ (i)       (i) (i)                        (i)                                       (i)
+gt = (τt , bt ) stores a tree index τt , and a branch indicator vector bt comprising a possibly-empty
+ordered sequence of child indices ↑ (first child) or ↓ (second child) which, since the tree is binary, read from
+root towards leaves identifies a single branch on the tree by identifying which of the two children are descended
+                                                                    (i)        (i) (i)    (i) (i) (i)
+at each bifurcation. An element of the augmented state reads x̃t = (xt , gt ) = (xt , (τt , bt )). With <>
+the empty branch indicator tuple (using non-standard tuple brackets to make the tuple nesting easier to
+           (i)       (i)                                                   (i)        (i)
+read), (τt = k, bt =<>) denotes the root of the k th tree, and (τt = k, bt =<↑↑↓>) would denote the
+                                                                        th
+second child of the first child of the first child of the root of the k tree.
+           (i)     (i)   (i) (i)
+     Let x̃t = (xt , (τt , bt )). We use ▷ to denote the append operation
+                                                   (i)               (i)      (i)      (i)
+                                                 x̃t ▷ ↑ := (xt , (τt , bt ▷ ↑)),
+                            (i)
+and analogously define x̃t ▷ ↓.
+                        (1)           (n)
+   For a state x̃t = (x̃t , . . . , x̃t ), we define a ‘split operator’:
+                                                         (1)          (i)                  (i)                  (n)
+                                  spliti (x̃t ) := (x̃t , . . . , (x̃t ▷ ↑), (x̃t ▷ ↓), . . . , x̃t )).
+                                                   (i)
+This duplicates, in place, the element x̃t , sending a copy down each of the two child branches. We also
+define a ‘deletion’ operator:
+                                                               (1)         (i−1)      (i+1)               (n)
+                                       deli (x̃t ) := (x̃t , . . . , x̃t           , x̃t         , . . . , x̃t ).
+
+that deletes the element x̃(i) at index i.
+
+
+D       Base processes
+D.1     The Ornstein-Uhlenbeck process with Time Dependent Diffusion Coefficient
+Consider the stochastic differential equation
+                                                                                     √
+                                                dXt = θ(µ − Xt )dt +                       vt dWt ,                       (3)
+                                                                                                                      √
+where θ > 0 and vt is the time-dependent infinitesimal variance (so the diffusion coefficient is vt ). We will,
+for some x1 , consider the time-inhomogeneous OU-bridge Xt | X1 = x1 where the unconditional process Xt
+solves
+                                                             √
+                                      dXt = θ(x1 − Xt )dt + vt dWt .                                       (4)
+
+
+                                                                      21
+A slightly more general problem is studied in Albano and Giorno (2020), specifically of the form (See their
+equation (2.4))
+                                                              √
+                                                       
+                                             Xt
+                                  dXt = −       + µ + mt dt + vt dWt ,                                  (5)
+                                             ν
+where explicit formulas for the transition densities (which remain Gaussian) are given, which we use to derive
+bridge densities.
+
+D.2     Conditional and Marginal Paths for a Noisy Discrete Process
+In what follows, we use an extension of Discrete Flow Matching (DFM Gat et al. (2024)) to allow time intervals
+[t0 , t1 ]. Let F1 and F2 be CDFs of some continuous distributions supported on [0, 1], and let ωu ∈ [0, 1).
+Then we define the schedulers
+                κ1 (t) = F1 (t),         κ2 (t) = ωu (1 − F1 (t))F2 (t),                 κ3 (t) = 1 − κ1 (t) − κ2 (t).
+                                                                                              κ̇j
+It can be shown that our choice of schedulers enforces ℓκ := argminj∈[m] κtj = 3. With these schedulers, define
+                                                                           t
+the interpolant path
+                                                      κ3t                       κ3            κ3
+                    pt (x|xt0 , x1 ) := (κ1t − κ1t0    3  )δx1 (x) + (κ2t − κ2t0 3t )pu (x) + 3t δxt0 (x)
+                                                      κt0                       κt0          κt0
+between xt0 and x1 in the time-interval [t0 , 1]. This path is generated by
+                                                          κ̇3t                              3
+                                                                                        2 κ̇t            κ̇3t
+                     ut (x, z|xt0 , xt1 ) = (κ̇1t − κ1t        )δ x     (x) + ( κ̇2
+                                                                                  t − κ t     )p u (x) +      δz (x)
+                                                          κ3t       t 1
+                                                                                          κ3t            κ3t
+                                                                                                                         κ3
+which follows from applying DFM Theorem 3 on the interval [t0 , 1]. To see this, define α1 = κ1t − κ1t0 κ3t ,
+                                                                                                                         t0
+               κ3               κ3                                                           α̇j
+α2 = κ2t − κ2t0 κ3t and α3 = κ3t . It can be seen that ℓα := argminj∈[m] αtj = 3, along with α1 , α2 , α3 ≥ 0 and
+                 t0           t0                                           t
+P3
+  i=1 αi = 1. The expression for the rates follows from
+
+                                                α̇3               κ̇3                κ3 κ̇3
+                                     α̇1 − α1       = (κ̇1t − κ1t0 3t ) − (κ1t − κ1t0 3t ) 3t
+                                                α3                κt0                κt0 κt
+                                                                   κ̇3t
+                                                    = κ̇1t − κ1t
+                                                                   κ3t
+and analogously
+                                                α̇3             κ̇3
+                                     α̇2 − α2       = κ̇2t − κ2t t3 .
+                                                α3              κt
+
+E     Branching Flows in Generator Matching
+E.1    The Infinitesimal Generator of Jump Processes
+In line with Generator Matching (GM) (Holderrieth et al., 2024) and Flow Matching Guide (FMG) (Lipman
+et al., 2024), we model jumps by a time-dependent kernel Qt (dy; x) that, for each state x ∈ S, assigns a
+positive measure on S \ {x}. Its total mass
+                                                    Z
+                                            λt (x) = Qt (dy; x)
+
+gives the jump intensity or jump rate, i.e. the instantaneous hazard of leaving x, and we require λt (x) < ∞.
+When λt (x) > 0, normalizing Qt yields the jump destination distribution
+                                                                          Qt (dy; x)
+                                                     Jt (dy; x) =                    ,
+                                                                           λt (x)
+
+                                                                   22
+which is a probability measure on S \ {x}. Now we see how specifying a jump kernel Qt (dy; x) describes a
+jump process. With the hazard/rate of λt (x), we will jump to a point y ∼ Jt (dy; x).
+   For λt (xt ) = 0 the process is constant, and otherwise the sampling procedure is as follows:
+                                      (
+                                        Xt             with probability 1 − ∆tλt (xt ) + o(∆t),
+                  (Xt+∆t |Xt = xt ) =
+                                        ∼ Jt (dy; xt ) with probability ∆tλt (xt ) + o(∆t).
+
+The infinitesimal generator Lt associated to a process with jump measure Qt becomes
+                                               Z
+                                    Lt f (x) = (f (y) − f (x))Qt (dy; x)
+
+As in (Billera et al., 2025) we consider atomic time-dependent jump kernels:
+                                                             n
+                                                             X
+                                             Qt (dy; x) =          λi (t, x)δΓi (t,x) (dy),
+                                                             i=1
+
+specifying jump targets Γi (t, x) and jump rates λi (t, x). The total rate is
+                                                             Z                  n
+                                                                                X
+                                          λtotal (t, x) :=       Qt (dy; x) =         λi (t, x)
+                                                                                i=1
+
+and the normalized jump distribution Jt (dy; x) is
+                                                                    n
+                                                          1        X
+                                    Jt (dy; x) =                       λi (t, x)δΓi (t,x) (dy),
+                                                     λtotal (t, x) i=1
+
+                                                   λi (t,x)
+so that if Y ∼ Jt (dy|x), then P(Y = Γi (t, x)) = λtotal (t,x) for i = 1, . . . , n.
+
+
+E.2     The Marginal Branching Infinitesimal Generator Rewrite
+Let S := n≥1 E n . We say that x ∈ E n has n elements. We let hsplit (t) and hdel (t) be overall hazard
+              F
+multipliers as in Appendix B.1, corresponding to an overall rate multiplier for split increments and an overall
+rate multiplier for deletions. Suppose that splitting of the i’th element out of the n elements occurs with rate
+hsplit (t) · Rt,i (x) and that deletion of the i’th element out of the n elements occurs with rate hdel (t) · ρt,i (x).
+Here, Rt,i (x) ≥ 0 is intended to indicate the ‘remaining number of splits of the i’th element’ and ρt,i (x) ∈ [0, 1]
+is intended to indicate the ‘probability of deleting the i’th element’. For n = 1, we require that the deletion
+probability is zero so as not to result in an empty sequence. In this section, we arrive at a time- and state
+varying linear parametrization for the infinitesimal generator of our branching process. The notion of a linear
+parametrization of a generator, introduced in Holderrieth et al. (2024) and further discussed in Lipman et al.
+(2024), was clarified to be able to vary with both time and state in Billera et al. (2025).
+    For the subsequent discussion, we consider times t such that hsplit (t) > 0 and hdel (t) > 0. This is justified
+because if the hazard rate for split events hsplit (t) is zero, there is nothing for the model to learn since in
+that case it is known a priori that the split rate hsplit (t) · Rt,i (x) vanishes. Similarly, if the hazard rate for
+deletion events hdel (t) is zero, the deletion rate hdel (t) · ρt,i (x) = 0 is also known a priori.
+    In what follows, we consider x ∈ E n having n ≥ 1 elements. A time- and state varying linear parametriza-
+tion of the branching generator is
+                              split
+            Lbranch
+             t      f (x) = ⟨Kt,n   f (x), Rt (x)⟩split   del               del     base        base
+                                                  t,n + ⟨Kt,n f (x), ρt (x)⟩t,n + ⟨Kt,n f (x), Ft    (x)⟩base
+                                                                                                         t,x .
+
+In the above, using an atomic time-dependent jump kernel as in (Billera et al., 2025), splits and deletions
+correspond to the time-dependent jump kernel
+                                   n
+                                   X                                            n
+                                                                                X
+                    Qt (dy; x) =         hsplit (t)Rt,i (x)δspliti (x) (dy) +         hdel (t)ρt,i (x)δdeli (x) (dy).
+                                   i=1                                          i=1
+
+
+
+                                                                   23
+With this time-dependent jump kernel, the infinitesimal generator for jumps becomes
+                                 Z
+                   Ljump
+                    t    f (x) =   (f (y) − f (x))Qt (dy; x)
+                                     S
+                                   Z                             n 
+                                                                   X                           
+                                 =    (f (y) − f (x)) hsplit (t) ·     Rt,i (x)δspliti (x) (dy)
+                                     S                                     i=1
+                                                        n 
+                                                        X                           
+                                      + hdel (t) ·            ρt,i (x)δdeli (x) (dy)
+                                                        i=1
+                                                  n 
+                                                  X                                         
+                                 = hsplit (t) ·          (f (spliti (x)) − f (x))Rt,i (x)
+                                                  i=1
+                                                        n 
+                                                        X                                    
+                                      + hdel (t) ·            (f (deli (x)) − f (x)) ρt,i (x) .
+                                                        i=1
+
+To linearly parametrize this generator, we define the inner products
+
+                    ⟨v, w⟩split
+                          t,n := hsplit (t)⟨v, w⟩Rn             and      ⟨v, w⟩del
+                                                                               t,n := hdel (t)⟨v, w⟩Rn .
+
+   This allows us to linearly parametrize the jump generator with
+
+                          Ljump
+                           t
+                                          split
+                                f (x) = ⟨Kt,n   f (x), Rt (x)⟩split   del               del
+                                                              t,n + ⟨Kt,n f (x), ρt (x)⟩t,n ,
+
+where in the above, we set
+                                       split
+                                      Kt,n   f (x) = (f (spliti (x)) − f (x))ni=1
+
+and
+                                          del
+                                         Kt,n f (x) = (f (deli (x)) − f (x))ni=1 .
+
+In between jumps, we assume that the process evolves according to a base generator on each branch level —
+this could, for example, correspond to an SDE. We assume that we have a linear parametrization
+
+                                      Lbase
+                                       t
+                                                      base
+                                            f (x) = ⟨Kt,n  f (x), Ftbase (x)⟩base
+                                                                             t,x
+
+for the base process along each branch. This results in
+
+           Lbranch
+            t      f (x) = Ljump
+                            t    f (x) + Lbase
+                                          t    f (x)
+                            split
+                        = ⟨Kt,n   f (x), Rt (x)⟩split   del               del     base        base
+                                                t,n + ⟨Kt,n f (x), ρt (x)⟩t,n + ⟨Kt,n f (x), Ft    (x)⟩base
+                                                                                                       t,x .
+
+
+E.3    Conditioning on Latent Discrete Processes
+In Branching Flows, the branching structure is encoded in the trees in Z, but the timing of the bifurcation
+events is stochastic. This means that, given the trees in Z and a state Xt , each element in Xt cannot be
+unambiguously assigned to a branch on a tree. We thus need to augment the state with a branch-tracking
+index Gt . While it is possible to additionally condition the model on the branch tracking index, this places
+an architectural burden on the model. To avoid this, we learn a generator on X that marginalizes over the
+time-dependent auxiliary process Gt , extending the framework of Edit Flows (Havasi et al., 2025) from the
+purely discrete Xt case to where Xt can be any process allowed under Generator Matching, including drift,
+diffusion, and jumps.
+    With joint conditional paths (Xt , Gt )|(Z = z) ∼ pt|Z (dx, dg | z), we train a model that marginalizes over
+Gt and Z, learning a marginal generator Lt that generates a process X    bt with marginals pt (dx) that generates
+samples from the data distribution q(dx). In what follows, we will assume that the Generator Matching
+regularity conditions apply to the marginal process X  bt and the joint marginal (Xt , Gt ) (marginalizing over
+Z), and the joint conditional (Xt , Gt )|(Z = z).
+
+
+                                                               24
+    Let G be discrete with |G| < ∞ and let (Xt , Gt ) be an S × G-valued process generated by Wt : T (S × G) →
+C(S × G, R). For fixed g ∈ G, define Lgt f (x) := Wt f˜(x, g), where f˜(x, g) = f (x).
+    In what follows,
+                 P we define    the measure µgXt (A) := pXt ,Gt (A × {g}). Note that for each E ⊂ G we have
+                         g
+pXt ,Gt (dx, E) = g∈E µXt (dx). The following lemma holds:
+Lemma E.3.1.
+                                        XZ                               XZ
+                                  ∂t               f (x)µgXt (dx) =                   Lgt f (x)µgXt (dx).
+                                        g∈G    S                         g∈G      S
+
+Proof. Write
+                                  XZ                                    Z             X
+                             ∂t               f (x)µgXt (dx) = ∂t            f (x)          µgXt (dx)
+                                  g∈G    S                               S            g∈G
+
+where in the above we are integrating with respect to the measure g∈G µgXt (dx). This becomes
+                                                                     P
+                                                      Z
+                                                = ∂t     f (x)pt (dx, G)
+                                                      ZS       Z
+                                                = ∂t     f (x) pt (dx, dg)
+                                                                G
+                                                      ZS
+                                                = ∂t        f (x)pt (dx, dg)
+                                                       S×G
+                                                      Z
+                                                = ∂t        f˜(x, g)pt (dx, dg)
+                                                                         S×G
+
+and since Wt generates pt (dx, dg), by the Kolmogorov Forward Equation, it holds:
+                                                   Z
+                                                =       Wt f˜(x, g)pXt ,Gt (dx, dg)
+                                                    S×G
+                                                   XZ g
+                                                =        Lt f (x)µgXt (dx).
+                                                                   g∈G       S
+
+
+
+
+Theorem E.3.2. It holds that                                 X
+                                               Lt f (x) :=         Lgt f (x) pGt |Xt (g|x)
+                                                             g∈G
+
+generates pt (dx), i.e., Lt solves the KFE for pt :
+                                         Z              Z
+                                       ∂t f (x)pt (dx) = Lt f (x)pt (dx).
+
+Moreover, assume that Ftg : S → Ω ⊂ V is a linear parametrization of Lgt f (x) over a vector space V . If there
+is a linear K : T → C(S; V ) on the inner product space ⟨·, ·⟩V such that
+                                                    Lgt f (x) = ⟨Kf (x), Ftg (x)⟩V
+for each g ∈ G, then
+                                               Ft (x) = EGt ∼pGt |Xt (dg|x) [FtGt (x)]
+linearly parametrizes Lt .
+Proof. For each t ∈ [0, 1], we have pt (dx) = g∈G µgXt (dx), and hence:
+                                               P
+                               Z                   Z       X g
+                            ∂t   f (x)pt (dx) = ∂t   f (x)  µXt (dx)
+                                  S                           S             g∈G
+                                                             XZ
+                                                      = ∂t              f (x)µgXt (dx)
+                                                             g∈G    S
+
+
+
+
+                                                                    25
+and by Lemma E.3.1, it holds:
+                                                      XZ
+                                                  =                Lgt f (x)µgXt (dx)
+                                                      g∈G      S
+                                                      XZ
+                                                  =                Lgt f (x)pGt |Xt (g|x)pt (dx)
+                                                      g∈G      S
+                                                                                         
+                                                      Z        X
+                                                  =                 Lgt f (x)pGt |Xt (g|x) pt (dx).
+                                                       S       g∈G
+                                                           |                {z              }
+                                                                         =Lt f (x)
+
+
+By the linearity of expectations and the map w 7→ ⟨v, w⟩V for fixed v ∈ V , we have
+
+                                    Lt f (x) = EGt ∼pGt |Xt (dg|x) [LG
+                                                                     t f (x)]
+                                                                       t
+
+
+
+                                             = EGt ∼pGt |Xt (dg|x) [⟨Kf (x), FtGt (x)⟩V ]
+                                             = ⟨Kf (x), EGt ∼pGt |Xt (dg|x) [FtGt (x)]⟩V
+                                             = ⟨Kf (x), Ft (x)⟩V .
+
+
+
+Remark E.3.3. As shown above, the process X     bt generated by Lt has marginals pt (dx), but we simply write
+our expectations over Xt ∼ pt (dx) for clarity of notation.
+Theorem E.3.4. The auxiliary-process-conditioned generator matching loss and the generator matching loss
+coincide up to a constant in θ:
+
+            ∇θ Et∼D,Xt ,Gt ∼pt (dx,dg) D(FtGt (Xt ), Ftθ (Xt )) = ∇θ Et∼D,Xt ∼pt (dx) [D(Ft (Xt ), Ftθ (Xt ))].
+
+Proof. Since expectations commute with the left slot of Bregman divergences under the gradient (cf. Lipman
+et al. (2024), Billera et al. (2025)), we obtain:
+
+   ∇θ Et∼D,Xt ,Gt ∼pt (dx,dg) D(FtGt (Xt ), Ftθ (Xt )) = ∇θ Et∼D,Xt ∼pt (dx) EGt ∼pGt |Xt (dg|x) D(FtGt (Xt ), Ftθ (Xt ))
+                                                          = Et∼D,Xt ∼pt (dx) ∇θ EGt ∼pGt |Xt (dg|x) D(FtGt (Xt ), Ftθ (Xt ))
+                                                          = Et∼D,Xt ∼pt (dx) ∇θ D(EGt ∼pGt |Xt (dg|x) [FtGt (Xt )], Ftθ (Xt ))
+                                                          = Et∼D,Xt ∼pt (dx) ∇θ D(Ft (Xt ), Ftθ (Xt ))
+                                                          = ∇θ Et∼D,Xt ∼pt (dx) D(Ft (Xt ), Ftθ (Xt )).
+
+
+
+Remark E.3.5. The arguments in Holderrieth et al. (2024) allow us to include an additional latent
+conditioning variable z ∈ Z that is often used to steer the path towards terminating at a particular point
+of the data distribution. Let Lz,g
+                               t    denote the conditional generator given z ∈ Z and g ∈ G. Define the
+z-conditioned generator
+                                Lzt f (x) := EGt ∼pGt |Xt ,Z (dg|x,z) [Lz,G
+                                                                        t
+                                                                            t
+                                                                              f (x)].
+Then, by Theorem E.3.2 and Proposition 1 of GM,
+
+        EZ∼pZ|Xt (dz|x),Gt ∼pGt |Z,Xt (dg|z,x) [LZ,G
+                                                 t
+                                                    t
+                                                      f (x)] = EZ∼pZ|Xt (dz|x) [EGt ∼pGt |Z,Xt (dg|z,x) [LZ,G
+                                                                                                          t
+                                                                                                              t
+                                                                                                                f (x)]]
+                                                                   = EZ∼pZ|Xt (dz|x) [LZ
+                                                                                       t f (x)]
+
+                                                                   = Lt f (x),
+
+
+
+
+                                                                    26
+so averaging over a fixed z ∈ Z and a discrete process (Gt )0≤t≤1 recovers the same marginal generator Lt . For
+the loss, if we write Ftz,g for a linear parametrization of Lz,g
+                                                             t , the same linearity argument as in Theorem E.3.4
+gives
+
+∇θ Et∼D[0,1],Xt ,Z,Gt D(FtZ,Gt (Xt ), Ftθ (Xt )) = Et∼D,Xt [∇θ EZ∼pZ|Xt (dz|x),Gt ∼pGt |Z,Xt (dg|z,x) [D(FtZ,Gt (Xt ), Ftθ (Xt ))]]
+                                                    = Et∼D,Xt [∇θ D(EZ∼pZ|Xt (dz|x),Gt ∼pGt |Z,Xt (dg|z,x) [FtZ,Gt (Xt )], Ftθ (Xt ))]
+                                                    = Et∼D,Xt ∇θ D(Ft (Xt ), Ftθ (Xt ))
+                                                    = ∇θ Et∼D,Xt D(Ft (Xt ), Ftθ (Xt )),
+
+so conditioning on a fixed z ∈ Z does not change the gradient of the loss.
+
+E.4      The Branching Flows Loss
+The conditional branching flows loss is the auxiliary-process-conditioned generator matching loss associated
+to the linear
+         F parametrization from Appendix E.2, with conditional dynamics as described in Appendix E.3.
+For x ∈ n≥1 E n , we specify a conditional infinitesimal generator of the form
+
+                              split
+        Lz,g,branch
+         t          f (x) = ⟨Kt,n   f (x), Rtz,g (x)⟩split   del         z,g   del     base        z,g,base
+                                                     t,n + ⟨Kt,n f (x), ρt (x)⟩t,n + ⟨Kt,n f (x), Ft        (x)⟩base
+                                                                                                                t,x .
+
+and we similarly specify a model parametrized infinitesimal generator
+                               split
+           Lθ,branch
+            t        f (x) = ⟨Kt,n   f (x), Rtθ (x)⟩split   del         θ     del     base        θ,base
+                                                    t,n + ⟨Kt,n f (x), ρt (x)⟩t,n + ⟨Kt,n f (x), Ft      (x)⟩base
+                                                                                                             t,x .
+
+As in (Billera et al., 2025), when a generator is expressed as a sum of linear parametrizations, a valid per-term
+conditional generator matching loss is then the sum of Bregman divergences
+                   split
+                  Dt,x   (Rtz,g (x), Rtθ (x)) + Dt,x
+                                                 del z,g                  base
+                                                     (ρt (x), ρθt (x)) + Dt,x  (Ftz,g,base (x), Ftθ,base (x)),
+
+again noting that x stands for x ∈ S. Assuming that Rtz,g (x) can be interpreted as the remaining number
+of splits ahead of each element and that ρz,gt (x) can be interpreted as deletion probabilities, we choose a
+Poisson-like Bregman for splits and a cross-entropy loss for deletions.
+    Note that these loss functions require a notion of Bregman divergence associated with convex functions
+that are only differentiable on a subset of their domain, as considered in (Billera et al., 2025)
+    If we also assume that the base Bregman divergence is separable and splits along each ahead, the
+conditional branching flows loss becomes:
+
+               LCBF (θ) = Et∼D[0,1],Z∼pZ ,(Xt ,Gt )∼pXt ,Gt |Z (dx,dg|z)
+                               Lt 
+                              hX                                               
+                                         θ            Z,Gt            θ
+                                        Rt,i (Xt ) − Rt,i  (Xt ) log Rt,i (Xt )
+                                i=1
+                                  Lt 
+                                  X                                                                               
+                              +           − [ρZ,G
+                                              t,i
+                                                  t
+                                                    (Xt ) log ρ θ
+                                                                t,i (Xt ) + (1 − ρZ,Gt
+                                                                                  t,i  (Xt )) log(1 − ρθ
+                                                                                                       t,i (Xt ))]
+                                  i=1
+                                  Lt 
+                                  X                                                   i
+                                          base       Z,Gt ,base          θ,base
+                              +          Dt,Xt ,i (Ft,i         (Xt ), Ft,i     (Xt ))   .
+                                  i=1
+
+
+F       Supplementary Empirical Details
+F.1      QM9 analysis
+F.1.1     Data
+We use QM9 data (license: CC0) (Ramakrishnan, 2024), where the atom order in the coordinate files is
+arranged to match the canonical SMILES string ordering, where hydrogens are after the heavy atoms. We
+
+
+                                                                 27
+reasoned that the splitting mechanism of Branching Flows would not excel if there are spatially distant
+elements that are neighbors in the primary sequence, since a late split would then require very large flow
+velocities. We thus kept the primary heavy atom ordering (since neighboring SMILES atoms are often
+bonded, and thus spatially close), but redistributed the hydrogens such that each hydrogen is inserted into
+the sequence in front of its nearest heavy atom, ordered by distance when there are more than one hydrogen
+neighbour per heavy atom.
+
+F.1.2   Branching Flows specification
+For QM9, we constructed our ‘default’ Branching Flow with the following choices:
+   • Conditional base process:
+        – Continuous: OU process flow (Appendix D.1), with a mean-reversion rate θ = 5, and where the
+          variance decays from 10 when t = 0 to 0.001 by t = 1.
+        – Discrete: DFM convex interpolation (appendix D.2) of x0 , uniform noise, and x1 , with hazards
+          D1 = Beta(2, 2), D2 = Beta(2, 2), ωu = 0.2.
+   • Branching hazard distribution: Beta(1, 3/2)
+   • Deletion hazard distribution: U (0, 1)
+
+   • To-be-deleted policy: Poisson with mean 20% of the x1 length elements are sampled (with replacement)
+     and duplicated, and the duplicated elements are inserted either side of the original.
+   • x0 state distribution: N (0, 1) for each continuous coordinate, and mask/dummy token for the discrete
+     atom label.
+
+   • x0 length distribution: 1, always.
+   • Anchors: Weighted average for continuous states, and masked token for discrete states.
+
+F.1.3   Model and Training
+We use a 12 layer transformer model (12 heads, each with head dimension of 64), with an embedding dimension
+of 384. The atom positions are encoded by Random Fourier Features (RFFs), and pairwise spatial features
+are also provided to each layer by a learnable, layer-specific, head-specific attention bias. Rotary Positional
+Encoding (RoPE, Su et al. (2023)) is used to encode the primary sequence ordering. The final six layers
+additively update the atom positions (and the spatial pair features are recalculated after each position update).
+The model outputs the endpoint-predicted (i.e. by t = 1) locations, logits over the endpoint-predicted discrete
+state, the log of the per-element expected number of future bifurcations by t = 1, and a deletion binary logit.
+The model was trained, using Muon (Jordan et al., 2024) with post-warmup learning rate of 0.005, for 500k
+batches (where each batch was 128 randomly-sampled QM9 molecules) and a linear learning-rate cooldown
+for the last 50k batches. For sampling, 10k samples from the Branching Flows QM9 model were generated
+with a time step schedule t = 1 − (cos(πs) + 1)/2 for s ∈ (0, 1/1000, 2/1000, . . . , 1).
+    We compare generated samples to the data distributions of atom counts (total, carbon, nitrogen, oxygen,
+fluorine, and hydrogen), and molecular properties. For molecule properties, since the training samples and
+model-generated samples are atom point clouds (ie. no bond structure is explicitly represented), we use
+OpenBabel to convert .xyz coordinates to .sdf, which also infers bond structure and SMILES strings. The
+.sdf is then read into RDKit for downstream analysis, and computing molecule properties, and fingerprints.
+OpenBabel was run using the OpenBabel.jl Julia wrapper, and RDKit was run using the MoleculeFlow.jl
+Julia wrapper.
+    Molecular fingerprints encode the structural features of a molecule into a fixed-length bit vector which can
+be used for similarity search, clustering, etc. Here, we compute the ‘RDKit fingerprints‘ (using MoleculeFlow.jl)
+and embed these in two dimensions, using Uniform Manifold Approximation (run via UMAP.jl, with default
+settings). This is used to visualize the distribution of true QM9 and generated samples.
+
+
+
+                                                       28
+                    Model     Atoms con.        Bond lengths       Bond angles         Ring flat        Dbl. bond flat      No steric clash     Int. energy
+                      ADiT      0.997 ±0.0012      0.979 ±0.0029       0.976 ±0.0031    0.985 ±0.0024       0.985 ±0.0025       0.979 ±0.0029     0.935 ±0.0049   Notes: All 800k (exce
+           Multimodal FM*       0.999 ±0.0006      0.988 ±0.0022       0.987 ±0.0022    0.989 ±0.0021       0.989 ±0.0021       0.987 ±0.0022     0.944 ±0.0046
+  Transdimensional Jumps        0.992 ±0.0018      0.978 ±0.0030       0.978 ±0.0030    0.978 ±0.0029       0.978 ±0.0029       0.969 ±0.0035     0.951 ±0.0043
+                 BF Default     0.997 ±0.0011      0.986 ±0.0024       0.983 ±0.0026    0.987 ±0.0023       0.987 ±0.0023       0.983 ±0.0026     0.946 ±0.0045
+ BF Permutation Equivariant     0.995 ±0.0014      0.984 ±0.0025       0.980 ±0.0028    0.985 ±0.0024       0.985 ±0.0024       0.980 ±0.0028     0.945 ±0.0045
+ BF Proximity Weighted Tree     0.997 ±0.0010      0.989 ±0.0021       0.988 ±0.0022    0.990 ±0.0020       0.990 ±0.0020       0.986 ±0.0023     0.947 ±0.0045
+       BF X0 1+Poisson(17)      0.994 ±0.0015      0.989 ±0.0021       0.988 ±0.0022    0.989 ±0.0020       0.989 ±0.0021       0.983 ±0.0026     0.946 ±0.0045
+
+    MFM Length-conditional      0.983 ±0.0026      0.982 ±0.0027       0.978 ±0.0029    0.984 ±0.0025       0.983 ±0.0026       0.946 ±0.0045     0.965 ±0.0037
+         MFM Oracle length      0.999 ±0.0005      0.986 ±0.0023       0.982 ±0.0026    0.987 ±0.0023       0.987 ±0.0023       0.945 ±0.0046     0.985 ±0.0024
+                 BF Default     0.994 ±0.0015      0.980 ±0.0028       0.971 ±0.0034    0.982 ±0.0027       0.981 ±0.0027       0.944 ±0.0046     0.975 ±0.0031   Notes: All 400k
+
+
+Figure 10: Posebusters metrics from the models in Figure 5. Uncertainty is shown with symmetric
+two-sigma Wald intervals.
+
+
+    We compute a multivariate Jensen–Shannon divergence (JSDm) similar to (Schneuing et al., 2025) between
+the generated and reference QM9 distributions using the filtered subset of molecules only. The calculation
+uses the joint distribution of 10 properties: molecular weight, logP, hydrogen-bond donors, hydrogen-bond
+acceptors, the numbers of C/H/O/N/F atoms, and the total atom count. For each property, bin boundaries
+are defined by reference-data quantiles (4 bins per property), and both datasets are then mapped into the
+resulting 10-dimensional joint histogram. JSDm is the Jensen–Shannon divergence between these two joint
+histograms, reported in bits; lower values indicate better agreement with the QM9 reference distribution.
+    Following ADiT (Joshi et al., 2025) we also include Posebusters (Buttenschoen et al., 2024) metrics, and
+Validity and Uniqueness. For each sample that can be converted to SDF, we run PoseBusters and record
+the individual pass/fail outcomes of the standard molecular geometry and chemistry checks. Validity is
+the fraction of all generated samples whose reconstructed molecule yields a valid SMILES string under the
+analysis pipeline. This is also normalized by the full sample count. Uniqueness is the fraction of distinct
+SMILES strings among the SMILES-valid samples only.
+    To quantify distribution overlap, we use a Kolmogorov-Smirnov-like statistic between the empirical
+cumulative distribution functions of samples Y from each model against QM9 data. We use 1 − KSD , where
+                                                   KSD = max |F̂Y (x) − F̂QM 9 (x)|
+                                                                   x
+
+where F̂ denotes the empirical CDF. This statistic is 1 when the distributions agree perfectly, and 0 when
+they do not overlap at all.
+   For Bernoulli metrics the tables report symmetric two-sigma Wald intervals:
+                                                   r
+                                                     p̂(1 − p̂)
+                                             p̂ ± 2             .
+                                                         N
+   We use 10,000 samples from ADiT (Joshi et al., 2025) obtainable directly from their code page. Additionally,
+we used the model from Campbell et al. (2023) to generate 10,000 samples, and analyze them as above.
+
+QM9 Completion task: The QM9 completion experiments use the same basic generative setup as the
+unconditional baseline, but with an additional binary conditioning mask indicating which atoms are fixed
+and which atoms are designable. During training, fixed atoms are provided as context, while the model is
+trained to generate only the designable portion of the molecule. The conditioning masks are derived from a
+precomputed library of chemically sensible partial structures for each QM9 molecule. To build this library,
+each QM9 molecule is first reordered so that hydrogens are placed adjacent to their nearest heavy atoms,
+yielding contiguous heavy-atom blocks. Candidate masked regions are then defined as contiguous runs of
+these blocks whose heavy atoms form a connected subgraph and attach to the rest of the molecule through
+exactly one bond. This construction biases the candidates toward substituent-like pendant fragments rather
+than arbitrary atom subsets.
+    At training time, one first samples a molecule that has at least one valid candidate region. Then one
+candidate region is selected uniformly from that molecule’s candidate list. Finally, one of two conditioning
+
+
+                                                                           29
+       Figure 11: Examples of ‘Completion’ task samples. Spheres indicate designable atoms.
+
+
+polarities is chosen with equal probability: either the candidate interval is fixed and the rest of the molecule
+is designable, or the complement is fixed and the candidate interval is designable. As a result, the model is
+trained on both fragment-completion and fragment- replacement style conditioning patterns. Each sampled
+training example therefore contains both fixed and designable atoms, and the mask is incorporated directly
+into the model input and loss masking.
+     As for the unconditional task, the metrics for the completion task evaluate the full molecule distribution
+(i.e. not just the completed part), which should be learned if the completion task is correctly learned.
+
+F.2    Branching Flows QM9 variations and ablations
+For the results in figures 5 the Branching Flows and architecture matched comparison models were trained
+for 800k iterations for the unconditonal task and 400k iterations for the conditonal tasks. For the full set of
+ablations and variations (described below, and shown in Appendix figure 13) the models were trained for
+400k iterations.
+    Here we describe all model variants. Unless a change is stated explicitly in a variation subsection below,
+the setting is identical to the Default model and process described above:
+
+Default.    As described above.
+
+Multimodal FM. This is the fixed-length comparison. No splits or deletions, but the process, training, and
+architecture otherwise matches the ‘Default’ BF model. This model always knows the ‘correct’ molecule
+length.
+
+Brownian Motion.      The Ornstein–Uhlenbeck process is replaced by Brownian motion (variance = 1).
+
+
+                                                      30
+Figure 12: Trees policies. Shown are the default ‘uniform adjacent’ tree sampling, vs the Rich-get-richer
+(here labelled as ‘Clustered’) and Proximity Weighted strategies, described in Appendix F.2.
+
+
+Deletions: 2x. The deletion padding is increased from 20% to 100% (ie. on average the X1 length is
+doubled), so the bridge is trained with substantially more to-be-deleted leaves.
+
+Deletions: None. Deletion is disabled by setting deletion pad= 0 and removing the deletion head from
+both training and sampling. This learns length variation via splits only.
+
+Deletions only. This ablation removes splits entirely, and begins with an X0 length distribution that
+is Uniform between 30 and 50 (i.e. guaranteed to always be longer than the X1 length, which is required
+for distribution learning with only deletions). We note that, since this model is computing over sequences
+that are typically longer the standard Branching Flows models, the training time (quadratic in length for
+transformers) is slower.
+
+X0 length: 1+Poisson(17). The initial length prior is changed to 1 + Poisson(17), no longer starting
+from a single element (and approximately matching the target distribution length mean).
+
+Trees: Proximity-Weighted. The Default variant randomly merges adjacent elements when constructing
+trees. The Proximity Weighted variant still uses adjacent pairs, but instead of sampling them uniformly
+it computes a distance between the extracted node features and chooses the adjacent pair with minimum
+
+                        Model     JSDm↓   #Atoms   HBD     HBA     LogP    Mol. weight    #C      #H      #O      #N      #F     Atoms con.        Bond lengths       Bond angles        Ring flat        Dbl. bond flat      No steric clash     Int. energy       Validity         Unique
+                         ADiT     0.086    0.988   0.990   0.923   0.976     0.944       0.978   0.989   0.945   0.973   0.999     0.997 ±0.0012      0.979 ±0.0029      0.976 ±0.0031    0.985 ±0.0024       0.985 ±0.0025       0.979 ±0.0029     0.935 ±0.0049    0.985 ±0.0024   0.979
+               Multimodal FM      0.071    0.992   0.992   0.969   0.980     0.921       0.985   0.986   0.989   0.993   0.997     0.999 ±0.0006      0.986 ±0.0023      0.985 ±0.0025    0.987 ±0.0023       0.987 ±0.0023       0.984 ±0.0025     0.946 ±0.0045    0.987 ±0.0023   0.971
+    Transdimensional Jumps        0.120    0.870   0.866   0.832   0.833     0.883       0.815   0.856   0.925   0.855   0.968     0.992 ±0.0018      0.978 ±0.0030      0.978 ±0.0030    0.978 ±0.0029       0.978 ±0.0029       0.969 ±0.0035     0.951 ±0.0043    0.978 ±0.0029   0.986
+                    BF Default    0.112    0.973   0.970   0.934   0.929     0.844       0.989   0.961   0.972   0.966   0.996     0.992 ±0.0018      0.983 ±0.0026      0.977 ±0.0030    0.986 ±0.0024       0.986 ±0.0024       0.976 ±0.0031     0.950 ±0.0044    0.986 ±0.0024   0.976
+    Process: Brownian Motion      0.111    0.987   0.973   0.942   0.945     0.836       0.986   0.970   0.980   0.974   0.995     0.995 ±0.0015      0.980 ±0.0028      0.975 ±0.0031    0.983 ±0.0026       0.983 ±0.0026       0.976 ±0.0031     0.944 ±0.0046    0.983 ±0.0026   0.979
+                 Deletions: 2x    0.102    0.980   0.996   0.950   0.948     0.909       0.980   0.977   0.979   0.993   0.996     0.990 ±0.0020      0.982 ±0.0027      0.978 ±0.0029    0.984 ±0.0025       0.984 ±0.0025       0.977 ±0.0030     0.949 ±0.0044    0.984 ±0.0025   0.979
+              Deletions: None     0.100    0.934   0.990   0.920   0.921     0.871       0.969   0.925   0.958   0.957   0.995     0.995 ±0.0014      0.983 ±0.0026      0.978 ±0.0029    0.985 ±0.0024       0.985 ±0.0024       0.979 ±0.0029     0.948 ±0.0044    0.985 ±0.0024   0.976
+       Deletions: Deletion only   0.084    0.971   0.982   0.943   0.951     0.852       0.983   0.988   0.972   0.984   0.994     0.997 ±0.0012      0.988 ±0.0022      0.987 ±0.0022    0.988 ±0.0022       0.988 ±0.0022       0.985 ±0.0025     0.950 ±0.0044    0.988 ±0.0022   0.966
+     X0 length: 1+Poisson(17)     0.081    0.983   0.979   0.945   0.955     0.886       0.986   0.987   0.976   0.981   0.996     0.986 ±0.0024      0.984 ±0.0025      0.980 ±0.0028    0.988 ±0.0022       0.988 ±0.0022       0.972 ±0.0033     0.951 ±0.0043    0.988 ±0.0022   0.972
+     Trees: Proximity-weighted    0.089    0.994   0.990   0.954   0.959     0.878       0.984   0.985   0.982   0.985   0.996     0.997 ±0.0011      0.986 ±0.0024      0.982 ±0.0027    0.987 ±0.0022       0.987 ±0.0022       0.982 ±0.0026     0.949 ±0.0044    0.987 ±0.0022   0.975
+         Trees: Rich-get-richer   0.110    0.969   0.982   0.923   0.933     0.858       0.983   0.956   0.959   0.979   0.996     0.989 ±0.0021      0.985 ±0.0024      0.981 ±0.0027    0.988 ±0.0022       0.988 ±0.0022       0.977 ±0.0030     0.953 ±0.0042    0.988 ±0.0022   0.980
+        Anchor: Random child      0.116    0.950   0.980   0.931   0.936     0.919       0.964   0.947   0.973   0.977   0.993     0.990 ±0.0020      0.979 ±0.0029      0.970 ±0.0034    0.983 ±0.0026       0.983 ±0.0026       0.973 ±0.0032     0.948 ±0.0045    0.983 ±0.0026   0.986
+ Anchor: Discrete random child    0.113    0.972   0.980   0.932   0.945     0.848       0.989   0.961   0.976   0.966   0.994     0.972 ±0.0033      0.979 ±0.0028      0.970 ±0.0034    0.985 ±0.0024       0.985 ±0.0024       0.957 ±0.0040     0.947 ±0.0045    0.985 ±0.0024   0.980
+   Branching Hazard: Uniform      0.126    0.959   0.986   0.925   0.939     0.877       0.977   0.946   0.950   0.993   0.994     0.983 ±0.0026      0.970 ±0.0034      0.959 ±0.0040    0.976 ±0.0030       0.976 ±0.0031       0.965 ±0.0037     0.941 ±0.0047    0.976 ±0.0030   0.989
+        Ordering: Hierarchical    0.162    0.947   0.980   0.989   0.988     0.813       0.955   0.973   0.988   0.959   0.995     0.981 ±0.0027      0.974 ±0.0032      0.955 ±0.0042    0.976 ±0.0031       0.976 ±0.0031       0.954 ±0.0042     0.942 ±0.0047    0.976 ±0.0031   0.992
+            Ordering: Random      0.193    0.834   0.952   0.935   0.918     0.813       0.914   0.849   0.977   0.984   0.992     0.882 ±0.0065      0.959 ±0.0040      0.936 ±0.0049    0.971 ±0.0034       0.971 ±0.0034       0.860 ±0.0069     0.938 ±0.0048    0.971 ±0.0034   0.995
+         Ordering: Equivariant    0.134    0.978   0.984   0.962   0.981     0.827       0.968   0.990   0.992   0.983   0.992     0.982 ±0.0027      0.978 ±0.0029      0.970 ±0.0034    0.981 ±0.0027       0.981 ±0.0027       0.962 ±0.0038     0.944 ±0.0046    0.981 ±0.0027   0.989
+
+
+
+
+Figure 13: QM9: Variations and Ablations. Description of model variants is in F.2 and metrics are the
+same as from Figures 5 and 10. All variations and ablations here (excluding ADiT and Transdimensional
+Jumps) were trained for 400 iterations.
+
+
+
+                                                                                                                   31
+distance, with random tie-breaking inside a small tolerance band. Merges are biased toward geometrically
+nearby adjacent atoms. When merging internal nodes it uses the anchors, which are weighted averages of
+child nodes.
+
+Trees: Rich-get-Richer. This still considers only eligible adjacent pairs, but it samples pair (i, i + 1)
+with probability proportional to (wi + wi+1 )α where wi and wi+1 are the descendant counts of the two
+candidate subtrees. With α = 1, larger adjacent clusters are therefore more likely to merge first.
+
+Anchors: Random Child. Instead of a weighted average for continuous states, and a mask token for
+discrete states, for continuous states this chooses one of the two child anchors with probability proportional to
+the child descendant counts and then copies that child exactly for continuous components instead of averaging
+the two children. Discrete anchors remain masked.
+
+Anchors: Discrete random Child. Continuous anchors use the canonical weighted average, but discrete
+anchors copy one child atom-type state with probability proportional to child weight instead of being replaced
+by the masked token.
+
+Branching Hazard:       Uniform. The branch-time distribution is changed from Beta(1, 3/2) to Uniform(0, 1).
+
+Ordering: Heirarchical. To test whether the canonical SMILES ordering is critical, the default order is
+removed. For each sampled molecule, the atoms are first randomly permuted, then clustered by Euclidean
+average-linkage hierarchical clustering, and finally linearized by recursively swapping the left and right children
+of each internal node at random. This yields a sequence order that respects the hierarchical geometric
+clustering while still changing stochastically each time the molecule is used. The Proximity Weighted tree
+policy is used.
+
+Ordering: random. The default order is removed. Instead, every time a molecule is sampled for training,
+the atom order is replaced by a fresh random permutation. The Proximity Weighted tree policy is used.
+
+Ordering: Permutation Equivariant. This variation removes explicit sequence-order dependence from
+both the neural network and the tree policy. RoPE is removed from the transformer. The tree construction
+policy is examines all eligible intragroup pairs (i, j) rather than only adjacent pairs and selects the pair with
+minimum Euclidean distance between the extracted node coordinates, again with random tie-breaking among
+near-ties.
+
+F.2.1   QM9 compute resources
+Each model training run of 400k iterations takes approximately one day on an RTX 6000 Ada, and two days
+for the 800k training runs.
+
+F.3     Antibodies
+F.3.1   Data
+Antibody sequence models were trained on a filtered subset Turnbull et al. (2024) of the antibody heavy
+chains from the Observed Antibody Space database (OAS) (Kovaltsuk et al., 2018) (license: CC-BY-4.0). The
+filtering retained only human sequences and removed sequences with unknown residues, missing conserved
+cysteines and those which had framework region 1 or 4 shorter than allowed by IMGT definitions. Sequences
+were further filtered to remove redundancy by clustering at 95% identity. This resulted in a total of 118
+million sequences, of which a random subset of 15 million were sampled and used for training. For the
+evaluation of the model, a similarly-filtered subset of the OAS data was used.
+
+
+
+
+                                                        32
+  -GGSFSGYY-INHSGRT-CARANNRDAFDI-
+  --GGSFSGYY-INHSGRT-CARANNRDAFDI--
+  --GGSFSGYY-INHSGRT---CARANNRDAFDI---
+  ---GGSFSGYY-INHSGRT---CARANNRDAFDI---
+  -----GGSFSGYY-INHSGRT----CARANNRDAFDI---
+  -----GGSFSGYY-INHSGRT-----CARANNRDAFDI---
+  -------GGSFSGYY--INHSGRT-----CARANNRDAFDI-----
+  -------GGSFSGYY--INHSGRT------CARANNRDAFDI-----
+  -------GGSFSGYY--INHSGRT------CARANNRDAFDI-----
+  -------GGSFSGYY----INHSGRT-------CARANNRDAFDI-----
+  -------GGSFSGYY-----INHSGRT---------CARANNRDAFDI-----
+  --------GGSFSGYY-----INHSGRT----------CARANNRDAFDI-----
+  ---------GGSFSGYY-----INHSGRT----------CARANNRDAFDI-----
+  ---------GGSFSGYY-----INHSGRT-----------CARANNRDAFDI-----
+  ---------GGSFSGYY-----INHSGRT-------------CARANNRDAFDI-----
+  ----------GGSFSGYY-----INHSGRT----------------CARANNRDAFDI-----
+  ------------GGSFSGYY-----INHSGRT----------------CARANNRDAFDI-----
+  -------------GGSFSGYY------INHSGRT-----------------CARANNRDAFDI-----
+  -------------GGSFSGYY-------INHSGRT-------------------CARANNRDAFDI------
+  -------------GGSFSGYY-------INHSGRT---------------------CARANNRDAFDI------
+  --------------GGSFSGYY-------INHSGRT----------------------CARANNRDAFDI------
+  ---------N----GGSFSGYY---L---INHSGRT-----------------------CARANNRDAFDI------
+  ----------N----GGSFSGYY---L---INHSGRT------------------------CARANNRDAFDI-------
+  ---------E-N----GGSFSGYY----L---INHSGRT-------------------------CARANNRDAFDI-------
+  -Q-------E-N----GGSFSGYY----L---INHSGRT-------------Q-----------CARANNRDAFDI-------
+  -Q-------E-N----GGSFSGYY-----L---INHSGRT--------------Q-------------CARANNRDAFDI-------
+  -Q-------E-N----GGSFSGYY-----L---INHSGRT--------------Q----K--------CARANNRDAFDI-------
+  -Q-------E-N----GGSFSGYY------L---INHSGRT--------------Q----K--------CARANNRDAFDI-------
+  -Q--------E-NN----GGSFSGYY------L---INHSGRT-------------Q----K--------CARANNRDAFDI--------
+  -Q-----P--E-NN----GGSFSGYY-------L---INHSGRT-------------Q----K--------CARANNRDAFDI--------
+  -Q-------P--E-NN----GGSFSGYY-------L---INHSGRT-------------Q----K---------CARANNRDAFDI---------
+  --------P--E-NN----GGSFSGYY-------E---INHSGRT-------------Q--L-K---------CARANNRDAFDI----T----
+  --------P--E-NN----GGSFSGYY-------E---INHSGRT-------------Q---L-K---------CARANNRDAFDI----T----
+  --------P--E-NN----GGSFSGYY-------E---INHSGRT--------------Q---L-K---------CARANNRDAFDI----T----
+  --------P--E-NN----GGSFSGYY-------E---INHSGRT---------------Q--LK---------CARANNRDAFDI----T----
+  --------P--E-NN----GGSFSGYY--------E---INHSGRT---------------Q--LK---------CARANNRDAFDI----T-----
+  -------KP--E-NN----GGSFSGYY--------E---INHSGRT---------------Q--LK----------CARANNRDAFDI----T-----
+  -------KP--E-NN----GGSFSGYY---------E---INHSGRT-----S---------Q--LK------T---CARANNRDAFDI-----T----
+  -------KPS-E-NN----GGSFSGYY----------E---INHSGRT------S---------Q--LK------T---CARANNRDAFDIW----T----
+  --------KPS-E-NN----GGSFSGYY----------E---INHSGRT------S---------Q--LK------T---CARANNRDAFDIW----T----
+  ---------KPS-E-NN----GGSFSGYY----------E---INHSGRT------S----------Q--LK------T---CARANNRDAFDIW----T-----
+  ---------KPS-E-TN-A--GGSFSGYY--W-------E---INHSGRT------S----------Q--LK------T---CARANNRDAFDIW----T-----
+  ---------KPS-E-TN-A--GGSFSGYY--W-------E---INHSGRT------S-----------Q--LK------T---CARANNRDAFDIW----T-----
+  ----------KPS-E-TN-A--GGSFSGYY--W-------E---INHSGRT-----S--V---S----Q--LK------T---CARANNRDAFDIW----T-----
+  --------W-KPS-E-TN-A--GGSFSGYY--W------E----INHSGRT-----S--V---S----Q--LK------T---CARANNRDAFDIW----T--T--
+  --------W-KPS-E-TN-A---GGSFSGYY--W------E----INHSGRT-----S--V---S----Q--LK------T---CARANNRDAFDIW----T--T--
+  --------W-KPS-E-TN-A---GGSFSGYY--W-------E----INHSGRT-----S--V---S----Q--LK------T---CARANNRDAFDIW----T--T--
+  --------W-KPS-E-TN-A---GGSFSGYY--W--------E----INHSGRT-----S--VT--S----Q--LK-S----T---CARANNRDAFDIW----T--T--
+  --------W-KPS-E-TN-AV--GGSFSGYY--W--------E----INHSGRT------S--VT--S-----Q--LK-S----T---CARANNRDAFDIW---TT--T--
+  --------W-KPS-E-TN-AV--GGSFSGYY--W--------E----INHSGRT------S--VT--S-----Q--LK-S----T----CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TN-AV-GGSFSGYY--W--------E----INHSGRT------S--VT--S-----Q--LK-S----T----CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TN-AV-GGSFSGYY--W--------E----INHSGRT------S--VT--S-----Q--LK-S-V--T----CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TN-AVYGGSFSGYY--W--------EWW---INHSGRT------S--VT--S-----Q--LK-S-V--T----CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TN-AVYGGSFSGYY--W--------EWW---INHSGRT----S-S--VT--S-----Q-SLK-S-V---TVV--CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TC-AVYGGSFSGYY--W--------EWW--EINHSGRT----S-S--VT--S-----Q-SLK-S-V----TVV--CARANNRDAFDIW---TT--T--
+  ----W---WLKPS-E-TC-AVYGGSFSGYY--W--------EWW-EEINHSGRT----S-S--VT--S-----Q-SLK-S-V----TVV--CARANNRDAFDIW---TT-VT---
+  ----W---WLKPS-E-TC-AVYGGSFSGYY-SW--------EWW-EEINHSGRT----S-S--VT--S-----Q-SLK-S-V-A--TVV--CARANNRDAFDIW---TT-VT---
+  ----W---WLKPS-E-TC-AVYGGSFSGYY-SW--------EWW-EEINHSGRT----S-S-RVT--SV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW---TT-VTV--
+  ----W---WLKPS-E-TC-AVYGGSFSGYY-SW--------EWW-EEINHSGRT-L--S-S-RVT--SV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW---TT-VTV--
+  -----W---WLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EEINHSGRT-L--S-S-RVT--SV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW---TT-VTV--
+  -----W---WLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EEINHSGRT-L--S-S-RVT--SV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  --L--W---WLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EINHSGRT-L--S-S-RVT--SV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  --L--W---WLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EINHSGRT-L--S-S-RVT-ISV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  --L--W--GWLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EINHSGRT-L--S-S-RVT--ISV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  Q-L---W--GWLKPS-E--TC-AVYGGSFSGYY-SW---V----EWW-EINHSGRT-LK-S-S-RVT--ISV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  Q-L---W--GWLKPS-E-LT-AVYGGSFSGYY-SW--V----EWW-EINHSGRT-LK-S-S-RVT-IISV----Q-SLK-S-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV--
+  Q-L---W--GWLKPS-E-LT-AVYGGSFSGYY-SW--V----EWW-EINHSGRT-LK-S-S-RVT-IISV----Q-SLKLS-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV-S
+  Q-L--QW-AGWLKPS-E-LT-AVYGGSFSGYY-SW--V----EWW-EINHSGRT-LK-S-S-RVT-IISV----Q-SLKLS-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV-S
+  Q-L--QW-AGWLKPS-E-LT-AVYGGSFSGYY-SW--V-----EWW-EINHSGRT-LK-S-S-RVT-IISV-SS-Q-SLKLS-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV-S
+  Q-L--QW-AG-LKPS-E-LT-AVYGGSFSGYY-SW--V-----EWW-EINHSGRT-LK-S-S-RVT-IISV-SS-Q-SLKLS-V-A--TVV--CARANNRDAFDIW-Q-TT-VTV-S
+  Q-L--QW-AGLLKPS-E-LT-AVYGGSFSGYY-SW--V-----EWW-EINHSGRT-LK-S--S-RVT-IISV-SS-Q-SLKLS-V-A-TVVY-CARANNRDAFDIW-Q-TT-VTV-S
+  Q--L--QW-AGLLKPS-E-LT-AVYGGSFSGYY-SW--V-----EWW-EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A-TVVY-CARANNRDAFDIW-Q-TTMVTV-S
+  Q-QL--QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--V-----EWW-EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A-T-VY-CARANNRDAFDIW-Q-TTMVTV-S
+  Q-QL--QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--V-----EWW--EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A--T-VY-CARANNRDAFDIW-Q-TTMVTV-S
+  QVQL--QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--V-----EWW--EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A--T-VY-CARANNRDAFDIW-Q-TTMVTV-S
+  QVQL--QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--V-----EWW--EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A-TT-VY-CARANNRDAFDIW-Q-TTMVTV-S
+  QVQL--QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--R------EWW--EINHSGRT-K-S--S-RVTTIISV-SS-Q-SLKLS-V-A-TT-VY-CARANNRDAFDIW-Q-TTMVTV-S
+  QVQLH-QW-AGLLKPS-E--LT-AVYGGSFSGYY-SW--R------EWW--EINHSGRT-K-S--S-RVTTIISV-PS-Q-SLKLS-V-A-TT-VY-CARANNRDAFDIW-Q-TMVTV-S
+  QVQLH-QW-AGLLKPS-E---LT-AVYGGSFSGYY-S--I------EWW--EINHSGRT-K-S--S-RVTTIISV-PS-Q--SLKLS-V-A-TT-VY-CARANNRDAFDIW-Q-TMVTV-S
+  QVQLH-QW-AGLLKPSSE--SLT-AVYGGSFSGYY-S--I---KKK-EWW--EINHSGRT-K-S--S-RVTTIISV-PS-Q--SLKLS-V-A-TT-VY-CARANNRDAFDIW-Q-TMVTV-S
+  QVQLH-QW-AGLLKPSSE--SLT-AVYGGSFSGYY-S--I---KKK-EWW--EINHSGRT-K-S--S-RVTIISV-PS-Q-FSLKLS-V-A-TTAVY-CARANNRDAFDIW-Q-TMVTV-S
+  QVQLH-QW-AGLLKPSSE--SLT-AVYGGSFSGYY-S--I---KKK-EWWL-EINHSGRT-K-S--S-RVTIISV-PS-QFSLKLS-V-A--DTAVY-CARANNRDAFDIW-Q-TMVTV-S
+  QVQLH-QW-AGLLKPSSE--SLT-AVYGGSFSGYY-S--I---KKK-EWWL-EINHSGRT-K-S--S-RVTIISV-PS-QFSLKLS-V-A--DTAVY-CARANNRDAFDIW-Q-TMVTVSS
+  QVQLH-NW-AGLLKPSSE--SLT-AVYGGSFSGYY-S--I----KKK-EWWL-EINHSGRT-K-S--SSRVTIISV-PS-QFSLKLS-V-A--DTAVY-CARANNRDAFDIW-Q-TMVTVSS
+  QVQLH-NW-AGLLKPSSE--SLTCAVYGGSFSGYY-S--I----KKK-EWWL-EINHSGRT-K-S--SSRVTIISV-PS-QFSLKLS-V-A--DTAVY-CARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSSE--SLTCAVYGGSFSGYYWS--IRQP-KKK-EWWL-EINHSGRT-K-S--SSRVTIISVDPS-QFSLKLS-V-A--DTAVY-CARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSSE-LSLTCAVYGGSFSGYYW--IRQP-KKK-EWWL-EINHSGRT-K-S--SSRVTIISVDPS--QFSLKLS-V-AADTAVY-CARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSE-LSLTCAVYGGSFSGYYW--IRQP-KKK-EWWL-EINHSGRT-K-S--SSRVTIISVDPSK-QFSLKLS-V-AADTAVY-CARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSE-LSLTCAVYGGSFSGYYWS-IRQP-KKK-EWWL-EINHSGRT--K-S--SSRVTIISVDPSK-QFSLKLS-V-AADTAVYYCARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSE-LSLTCAVYGGSFSGYYWS-IRQP-KKK-EWWL-EINHSGRTN-K-SL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIW-QGTMVTVSS
+  QVQLH-NW--AGLLKPSE-LSLTCAVYGGSFSGYYWS-IRQP-KKK-EWWL-EINHSGRTN-KPSL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHNNW--AGLLKPSE-LSLTCAVYGGSFSGYYWSWIRQP-KKK-EWWL-EINHSGRTNYKPSL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHNNW--AGLLKPSE-LSLTCAVYGGSFSGYYWSWIRQP-KK-EWWLGEINHSGRTNYKPSL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHNNW--AGLLKPSE-LSLTCAVYGGSFSGYYWSWIRQP-KK-EWWLGEINHSGRTNYKPSL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHNNWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQP-KK-EWWLGEINHSGRTNYKPSL-SSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHNWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQP--KK--EWWLGEINHSGRTNYKPSLKSSRVTIISVDPSKNQFSLKLSSV-AADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHPWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQPPGKK--EWWLGEINHSGRTNYKPSLKSSRVTISVDPSKNQFSLKLSSVTAADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHPWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQPPGKKGLEWWLGEINHSGRTNYKPSLKSSRVTISVDPSKNQFSLKLSSVTAADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHPWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQPPGKKGLEWWLGEINHSGRTNYKPSLKSSRVTISVDPSKNQFSLKLSSVTAADTAVYYCARANNRDAFDIWGQGTMVTVSS
+  QVQLHPWGAGLLKPSETLSLTCAVYGGSFSGYYWSWIRQPPGKKGLEWWLGEINHSGRTNYKPSLKSRVTISVDPSKNQFSLKLSSVTAADTAVYYCARANNRDAFDIWGQGTMVTVSS
+
+
+
+Figure 14: Antibody segment sampling. A sample from the Branching Flows model trained for the
+conditional antibody task, where multiple random-length segments were fixed, and the model generates the
+non-fixed segments. For this example, we fixed the complementarity determining regions and the model
+successfully samples four framework regions, including two outer flanking regions and two infix regions. Green
+shows fixed regions. Magenta shows insertions, yellow shows substitutions, and red shows elements that are
+deleted in the next step.
+
+
+                                                                   33
+Figure 15: Amino acid position distributions. The count of the number of each amino acid at every
+position in natural data, and in samples from Branching Flows (‘BF gen’) and Oracle Length DFM (‘Oracle
+gen’).
+
+
+F.3.2   Branching Flows Specification
+   • Conditional base process:
+        – Discrete: DFM convex interpolation (appendix D.2) of x0 , uniform noise, and x1 , with ωu = 0.2,
+          and CDFs F1 and F2 of D1 = Beta(1.5, 1.5), and D2 = Beta(2, 2), respectively.
+   • Branching hazard distribution: Beta(1, 2)
+
+   • Deletion hazard distribution: U (0, 1)
+   • To-be-deleted policy: deletion rate dr = 1.2
+   • x0 state distribution: masked tokens.
+   • x0 length distribution: uniform between 110 and 140.
+
+F.3.3   Model and Training
+For the antibody sequence modeling task, we used a transformer-based architecture similar to that of a
+diffusion transformer (Peebles and Xie, 2023), but with additional split and deletion heads. Time was
+embedded with RFFs, and adaptive layer normalization (adaLN-Zero) was used for time conditioning. The
+model had an embedding dimension of 768, 12 attention heads, and 8 layers.
+    The models (Branching Flows, oracle-length and Edit Flows) were trained using a batch size of 64 resulting
+in a total of 234 375 training steps for the 15 million sequence dataset. Muon was used with a 2000 step linear
+warm-up followed by a cosine decay starting at 10−3 and decaying to 10−7 .
+
+F.3.4   Antibody Sequence Generation: Metrics and Comparisons
+To evaluate Branching Flows, 10 000 sequences were generated with 1 000 uniformly-spaced steps from
+Branching Flows, Oracle Length, and Edit Flows models and then compared to natural ones. Sequence
+diversity was assessed by computing the minimum pairwise cosine distance (over vectors of 3-mer counts)
+within each set. Sequence ‘novelty’ was evaluated by computing the minimum Levenshtein distance to any
+sequence in a hold-out validation data set (needed because otherwise the novelty of all natural sequences
+would be zero).
+
+
+                                                      34
+   A                                                        B
+
+
+
+
+                                                            UMAP 2
+                                                                     UMAP 1
+
+   C         Branching Flows vs Data   Edit Flows vs Data                     Branching Flows vs Data   Edit Flows vs Data
+ Frequency
+
+
+
+
+Figure 16: Branching Flows vs Edit Flows. A The perplexity, evaluated under an autoregressive LLM,
+of samples generated by Branching Flows (BF) vs Edit Flows (EF), which is a discrete-only variable length
+flow matching strategy. This is shown over training iterations. B two seqUMAP (Hanke et al., 2022) plots
+comparing Branching Flows and Edit Flows (respectively) each against real sequences. Arrows point to
+regions, at the extremities of the UMAP-embedded shapes, where Edit Flows density appears to be reduced.
+C Comparison of several distributions of the generated sequences with sequences from the validation data set.
+
+
+    Sequence ‘nativeness’ was computed using AbNatiV Ramon et al. (2024). Finally, the distribution of
+amino acids, distribution of sequence lengths and the distribution of CDR3 lengths were also computed. The
+latter was computed using ANARCI Dunbar and Deane (2016).
+    For investigating the training dynamics of Branching Flows compared to Oracle Length and Edit Flows
+models the losses cannot be directly compared, so after every 500 steps during training, 5 sequences were
+generated (with 200 uniformly-spaced steps) and saved. The perplexity of the generated sequences was
+computed as evaluated by a 130 million parameter autoregressive model trained on the data from Turnbull
+et al. (2024).
+    For the antibody conditional ‘completion’ task, for each heavy-chain sequence, a set of contiguous editable
+regions was sampled, while the remainder of the sequence was treated as fixed context, meaning that insertions,
+deletions, and substitutions were disallowed outside the editable regions. The number of editable regions was
+sampled as 1 + Poisson(6 · U (0, 1)) and the length of each proposed region was sampled as Poisson(30 · U (0, 1)).
+For each proposal, a starting position and a direction were sampled uniformly, and the final editable region
+was the union of all spans. Overlapping proposals therefore merged into contiguous editable regions.
+    For each contiguous editable region, in contrast to the unconditional Branching Flows setup, the completion
+task does not use a global x0 length prior, but instead initialized each editable region from exactly one token
+(for both Branching Flows and Edit Flows). Editible regions were augmented with mean 30% ‘to-be-deleted’
+states for Branching Flows.
+    The same 15 million antibody sequences were used as in the unconditional experiments. The model scale
+was preserved (hidden dimension 768, 12 attention heads, 8 layers), and the only difference in the models
+
+
+                                                                     35
+relative to the prior task was that the conditional models were conditioned on binary masks representing
+which positions were editable. Training hyperparameters were also matched to the unconditional setting: a
+batch size of 64 was used with a 2000-step linear warm-up to 10−3 and then a cosine decay to 10−7 . Finally,
+the models were evaluated by generating 10 000 sequences using the same conditional specification used
+during training. The fixed contexts were sampled from a held-out test set. Moreover, to quantify how well the
+sequences aligned with true sequences, the same distribution matching metrics as used for the unconditional
+task were computed using the entire sequences (not just the editable regions).
+
+F.3.5   Antibody compute resources
+Each antibody model training run takes approximately 3.5 days on a single Nvidia A6000 GPU.
+
+F.4     Proteins
+To investigate whether Branching Flows would scale to a more complex learning problem where the state
+space is multimodal, we modified and finetuned a pre-trained ChainStorm model (Oresten et al., 2025) to
+allow the model to determine how long chains, or designable segments, should be.
+    Briefly, ChainStorm is a multimodal flow matching model that jointly generates protein backbones and
+amino acid sequence labels (but not side chain atom positions). Amino acid backbones are represented as
+sequences of ‘frames’ (Jumper et al., 2021) with Euclidean positions and SO(3) rotations, and ChainStorm
+uses an Invariant Point Attention (Jumper et al., 2021) transformer architecture to estimate the t = 1 frame
+positions and orientations, whose conditional/marginal paths are governed by Euclidean Brownian Motion
+and SO(3) rotational diffusion. Discrete Flow Matching (Gat et al., 2024) is used for amino acid sequence
+labels.
+    ChainStorm’s Euclidean and SO(3) conditional processes were constructed with relatively low noise, but
+we reasoned that Branching Flows, especially with late-time branching events requiring higher flow velocities,
+might benefit from noisier processes which would have higher flow velocities generally, so we first finetuned
+the default ChainStorm model (weight license: MIT) with modified element-wise conditional processes, using
+   • for Euclidean positions, a time-inhomogeneous OU process (appendix D.1) with mean reversion rate of
+     100, and a variance of 150 at t = 0 that decays to 0 as t → 1.
+
+   • for SO(3) rotations, a manifold-respecting version of the above OU process with identical parameters.
+   • for discrete states, a DFM convex interpolation (appendix D.2) with a D1 = Beta(3.0, 1.5), D2 =
+     Beta(2, 2), ωu = 0.2.
+All Branching Flows protein models were then finetuned atop this model, which exhibited much higher
+variance sampling paths than the original ChainStorm.
+    We then modified the ChainStorm architecture to construct ‘BF-ChainStorm’ to allow for i) element
+branching and deletion, and ii) conditioning on fixed protein components (in general any set of residues,
+but here chains or contiguous segments of chains) that are then prevented from changing during training
+or inference. Conditioning is done by including a ‘conditioning mask’ embedding layer whose outputs get
+summed into the initial activations, and by preventing the per-layer frame updates for fixed residues. For
+element branching and deletions, we reasoned that, since we are finetuning into an existing model, we didn’t
+want to only extract contributions from the final output layer (since this is used for rotations, positions, and
+discrete states), so we concatenate the output activations from the last three layers. This is summed into an
+embedding of t and that sum is passed into a SwiGLU-like layer that collapses to a single dimension. This
+is done separately for branching and deletion, and the outputs are interpreted as ‘logits’ for loss (during
+training) and rates (during inference). Finally, since the state dimension now changes during inference, we
+replaced ChainStorm’s self-conditioning with recycling, which requires no architectural changes but instead
+requires additional model passes within each inference step.
+    One subtlety related to Branching Flows is that, originally, ChainStorm conditioned on residue indices
+which provide, during training, the model with information about when parts of backbone are missing (i.e.
+unresolved in the crystal or cryo-EM structures) since a gap in the residue numbering will be present. To
+generate backbones without ‘chain breaks’ (usually the desired behavior), at inference time the generation
+
+
+                                                      36
+is conditioned on residue numbers with no gaps. However, since BF-ChainStorm’s conditional/marginal
+paths change by insertions and deletions with t, including residue numbers no longer makes sense, as the
+number of residues for any intervening segment (which, in BF-ChainStorm, must be stochastically generated
+during inference) would be pre-determined by the residue numbering. So instead of residue indices, we
+use fixed-increment positional index. However, since the training data has many chain breaks, the model
+would then stochastically generate structures with chain breaks. So we additionally introduced a ‘break
+mask’ encoder (also summed into the starting activations) that encodes, on a per-chain basis, whether the
+‘designable’ portion of the chain includes any chain breaks. When used during inference, this reduces the
+number of chain breaks but doesn’t remove them entirely, possibly because the model is getting conflicting
+signals between the conditioner and the emerging structure (e.g. large unstructured loops are often not
+resolved in protein structures, so if the model is generating one that might overwhelm the chain-break
+conditioner). Chain breaks are easy to detect using bond distances, and we exclude them from refolding
+analysis because our folding pipeline requires intact chains.
+    When sampling trees T for protein models, when the group (described above) is the chain index, the
+requirement that separate chains never occur on the same tree allows the number of sampled chains in a
+structure to be specified at inference time (but each of their lengths stochastically sampled by the model).
+Similarly, any residues (even within a single chain) separated by residues fixed in the conditioning (relevant for
+BranchSegment) may not coalesce when sampling trees. Thus no single tree spans two designable segments.
+    For BranchChain, we initialize each chain to have 1 + Poisson(20) x0 elements, each drawn from the
+ChainStorm base element distribution, and for BranchSegment each designable segment has a single x0
+element. For sampling ‘to-be-deleted‘ elements, we use dr = 1.2 for BranchChain and dr = 1.1 for
+BranchSegment (reasoning that the more strongly informative conditioning information for BranchSegment
+might require less exploratory flow paths). Samples were generated with 400 steps: t = 1 − (cos(πτ ) + 1)/2
+for τ ∈ (0, 1/400, 2/400, ..., 1).
+    For illustration purposes, we also finetuned a BranchChain variant with only a single x0 element per chain.
+Figure 8 shows steps along the sampling trajectory for a sample where two chains (blue and green) were
+fixed, and two chains were sampled. The orange chain, best seen through the lens of the model-predicted end
+state xhat
+        1 , highlights a key Branching Flows feature: at first, the designed chain converges upon two separate
+domains, with insufficient residues in between them for them to be linked. This is then progressively filled in
+by insertions, until a complete linker connects them as a single chain.
+    For BranchSegment we do not attempt quantitative evaluations, but we demonstrate that it is a promising
+solution to the ‘unknown length infix sampling’ problem. Taking a protein complex (PDB: 9IQP, Shcheblyakov
+et al. (2025)) of a nanobody and the SARS-CoV-2 receptor binding domain (RBD), we mask only the
+‘Complementarity Determining Region 3’ (CDR3) as designable, and we generate 20 samples from the
+RBD-bound complex, and 20 samples from the unbound nanobody alone. The sampled CDR3s had a broad
+length distribution (7 to 29 residues for bound, 7 to 40 unbound). For the bound samples, even though the
+side chain atom positions from the RBD were not provided to BranchSegment (it only sees backbone frames
+and amino acid labels) the designed CDR3s had no atomic clashes with the RBD side chain rotamers for
+15 out of 20 of the generated CDR3s. Some of the unbound CDR3s appear structurally plausible, but are
+extremely unlikely to occur naturally, which is not surprising since neither the base model nor BranchSegment
+have any antibody or nanobody-specific training.
+
+F.4.1    Branching ChainStorm compute resources
+Each ChainStorm finetune takes approximately 3 days on a single Nvidia RTX 6000 Ada GPU.
+
+
+G       Branching La Proteina
+G.1     La Proteina Branching Flows fine-tuning and evaluation
+G.1.1    Branching-flow architecture
+We fine-tuned the unconditional La Proteina LD3 model (weights license: NVIDIA Open Model License
+Agreement) with Branching Flows. The base network was the 160M-parameter local-latents transformer
+
+
+
+                                                       37
+with 14 transformer layers, token dimension 768, 12 attention heads, conditioning dimension 256, and output
+parameterization as vector fields for both Cα coordinates and local latent variables. The Branching Flows
+variant wrapped this base transformer and added only the machinery required to model insertions and
+deletions.
+    Two additional per-residue heads were attached to the final sequence embeddings of the LD3 trunk: a
+split head and a deletion head. Each indel head was a two-layer MLP,
+                                                 768 → 768 → 1,
+with a SiLU nonlinearity between layers. The first linear layer used a bias and the final scalar projection
+did not. The Cα and local-latent vector-field output heads were otherwise the original LD3 heads. Unlike
+the original La Proteina, the Branching Flows variant used the same scalar time t for Cα and local-latent
+conditioning during Branching Flows training and sampling.
+
+G.1.2    OU bridge process and Branching Flows setup
+Training bridges and Branching Flows sampling used an endpoint-conditioned Ornstein–Uhlenbeck process
+(as above) rather than the ODE process from the original model. Following the insight from La Proteina
+(Geffner et al., 2025) that co-designability improves when the latent side chains are resolved later in the
+conditional process, we chose OU parameters to give similar behavior. For Cα coordinates during training,
+we used the same OU process as ChainStorm, but for the latent side chains we used a mean reversion rate of
+5, and a constant variance of 5 (i.e. we do not decay the variance, and the termination at the endpoint is due
+to the conditioning drift only).
+    The branching-time hazard distribution was a Beta(1, 2) distribution rescaled to support [0, 0.95] to
+prevent late split events (which was identified as an issue specific to La Proteina in an initial training attempt).
+To-be-deleted elements were sampled from a Poisson with mean 10% of the length of the training sample.
+
+G.1.3    Fine-tuning setup
+The model was initialized from the LD3 checkpoint. The (frozen) VAE from LD3 was usedto generate side
+chain latents for the Branching Flows finetune.
+   Fine-tuning was run for 1,000,000 training steps on one GPU with batch size 8 (via gradient accumulation).
+Training used full float32 precision. Self-conditioning was enabled: before the gradient pass, a Poisson(1)
+number of no-gradient self-conditioning passes was sampled, and the resulting predicted endpoints were fed
+back as self-conditioning inputs.
+   The optimization used Muon for the transformer stack matrix parameters and AdamW for the remaining
+parameters, including the input/conditioning factories, output heads, and the new indel heads. Muon used
+momentum 0.95, Nesterov momentum, weight decay 0.01, ϵ = 10−7 , and 5 Newton–Schulz steps. AdamW
+used learning rate 0.015 times the Muon learning rate, betas (0.9, 0.95), ϵ = 10−10 , and weight decay 0.01.
+Gradients were clipped to norm 1.0.
+   The learning-rate schedule started at 5 × 10−6 , inflated by a factor 1.05 at each learning-rate update until
+reaching the target 10−4 , and then decayed multiplicatively by 0.99995. Learning-rate updates occurred every
+10 optimizer updates. A final warmdown was enabled for the last 7,810 optimizer updates, linearly decaying
+the learning rate to 10−9 .
+
+G.1.4    Fixed-length La Proteina LD3 baselines
+For comparison, we generated fixed-length samples from the original LD3 model using lengths matched one-
+to-one to the 500 Branching Flows samples. Each fixed-length LD3 sample was indexed by the corresponding
+Branching Flows sample it matched. La Proteina, like most other protein models, uses annealed noise
+schedules to improve designability when sampling. Two LD3 noise settings were evaluated: the default La
+Proteina inference setting from the codebase (0.15, 0.05) for Cα and local latents, and an alternative (0.1, 0.1)
+which is what was used in the La Proteina manuscript.
+    The original fixed-length LD3 sampler used 400 steps and self-conditioning. The Cα and local-latent
+modalities used different time grids. Cα used the log schedule
+                                     ti = 1 − logspace(−2, 0, N + 1)reversed ,
+
+
+                                                        38
+renormalized to span [0, 1]. Local latents used a power schedule ti = (i/N )2 . Cα used g(t) = 1/(t + 10−2 ),
+while local latents used
+                                             π     sin((1 − t)π/2)
+                                      g(t) =                          .
+                                             2 cos((1 − t)π/2) + 10−2
+Both modalities used stochastic score-corrected sampling mode. For t ≤ 0.98, the update was
+                                                                        p
+                        xt+∆t = xt + {vθ (xt , t) + g(t)sθ (xt , t)}∆t + 2g(t)λ∆t ϵ,
+
+where λ was the modality-specific noise scale. For t > 0.98, the implementation switched off stochastic
+noise and used a low-temperature ODE update with the inferred score scaled by 1.5. Cα coordinates were
+re-centered after every step; local latents were not.
+    The main text table shows metrics for samples from the (0.15, 0.05) model (which performed better on
+our metrics) and table 3 shows both LD3 annealing options.
+
+G.1.5    Branching-flow sampling and annealing
+For the final Branching Flows LD3 samples reported here, we used the fine-tuned checkpoint above with
+500 sampling steps, self-conditioning enabled. Sampling used the cosine time grid as in the Branching Flows
+ChainStorm finetune. Annealing for Branching Flows models is underexplored, and here we modified our
+OU noise (just as the original La Proteina modifies their SDE noise) to achieve a similar effect. The Cα OU
+process used a flat annealing value v0 = 60, with v1 = 10−9 held near zero. The local-latent OU process
+(calibrated to resolve later) used θ = 5, β = −0.001, and linearly annealed variance from 5 at t = 0 to 0 at
+t = 1.
+
+G.1.6    Designability, co-designability, and diversity metrics
+All reported metric sets used N = 500 generated structures. MPNN1 designability was computed by
+running ProteinMPNN once per generated backbone, folding the single designed sequence with ESMFold,
+and computing Cα TM-score between the ESMFold structure and the generated structure. A sample was
+counted as designable when scTM > 0.5 (Lin and AlQuraishi, 2023)
+   Co-designability used the original sequence sampled from the generated latent side chains rather than
+a ProteinMPNN-designed sequence. This sequence was folded with ESMFold and compared back to the
+generated structure using the same Cα TM- score criterion. A sample was counted as co-designable when
+scTM > 0.5.
+   Diversity was computed with Foldseek (van Kempen et al., 2024) clustering on the generated PDBs. The
+reported structure-only diversity used Foldseek easy-cluster with --alignment-type 1, --cov-mode 0,
+--min-seq-id 0.0, and --tmscore-threshold 0.5. The reported structure-plus-sequence diversity used
+--alignment-type 2, --cov-mode 0, --min-seq-id 0.1, and --tmscore-threshold 0.5. For binomial
+designability and co- designability proportions, the table reports symmetric two-sigma Wald intervals.
+
+        Sample set                MPNN1 designability      Co-designability   Div. str   Div. str+seq
+        Branching Flows             0.990 ± 0.009           0.966 ± 0.016       128          215
+        LD3 matched, 0.15, 0.05     0.972 ± 0.015           0.952 ± 0.019       110          173
+        LD3 matched, 0.1, 0.1       0.964 ± 0.017           0.950 ± 0.019        96          147
+
+Table 3: Designability, co-designability, and diversity for N = 500 samples. Intervals are symmetric two-sigma
+Wald intervals for binomial proportions.
+
+
+G.1.7    Branching La Proteina compute resources
+Finetuning Branching Flows into the La Proteina LD3 model takes approximately one day on an Nvidia
+RTX 6000 Blackwell.
+
+
+
+
+                                                     39
+
