@@ -97,6 +97,7 @@
    - [Correcting Stochastic Sampling in Coupled Flow Matching（PairAdd）](https://arxiv.org/abs/2612.40989)（單一作者；證明 reflow／minibatch OT 這類縮短配對成本的耦合會讓標準 velocity→score 換算失效、SDE 二階動差持續流失，提出多算一次 v(−z) 的免訓練頻帶修正；InstaFlow 2-RF 標準 SDE FID 54.86→26.49，但仍輸 ODE 21.84，評測子集經 safety checker 篩過）
    - [An Optimization Framework for Denoising Generation](https://arxiv.org/abs/2611.22202)（UW–Madison；導讀部落格 [Generating Data by Climbing a Fixed Landscape](https://xinyuzhou2001.github.io/opt4generation/)；noise-unconditioned score＝一個固定的 σ² 加權高斯混合，生成＝梯度上升；證明收斂到流形 O(mσ_min²/τ)、source–sink 區域覆蓋、平面構造下正頻寬可不背訓練集；四圓盤大步 guidance 成功率 73.7→96.1、CIFAR 100 貓擴增 balanced acc 59.75→65.33）
    - [Smoothing the Score Function to Enhance Generalization in Diffusion Models](https://arxiv.org/abs/2601.19285)（UW–Madison，CVPR 2026；empirical score 是尖銳 softmax 加權→單點主導而記憶化；提出 noise unconditioning 與 temperature smoothing；CIFAR-10 FID 6.49→7.33（uncond）→≥7.97（加溫度），泛化以最近鄰圖示範）
+   - [Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions](https://arxiv.org/abs/2511.09465)（Karolinska Institutet，Murrell 組；[code](https://github.com/MurrellGroup/BranchingFlows.jl)；元素沿二元樹森林演化、以學到的速率分裂與刪除，生成時可控制元素數量；可接離散／連續／流形與混合空間的 flow matching，實驗含小分子、抗體序列、蛋白質骨架）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
