@@ -48,6 +48,7 @@
    - [PUZZLES: A Benchmark for Neural Algorithmic Reasoning](https://arxiv.org/abs/2407.00401)（ETH Zürich；Simon Tatham 40 種邏輯謎題的 Gymnasium RL 環境，可調盤面大小／難度測泛化；約 26 種屬約束滿足問題（CSP）——數獨、Nonogram、Light Up 等，所有演算法都解不了的謎題多為 CSP 類；DreamerV3 最佳，解出 62.7% 實例）
    - [Finetuning with Sampling: SFT Learns Better Than You Think](https://arxiv.org/abs/2610.02140)（Harvard，NeurIPS 2026；Projection Sampling：以 MCMC（Metropolis-Hastings）從專家軌跡初始化、讓 base model 依專家解續寫，把 off-policy 資料推向 on-policy 再做 SFT；化學 34.3%→66.0%、MATH500 24.5%→58.2%，泛化勝 GRPO／OPSD 且遺忘最少）
    - [Mind the Gap: Examining the Self-Improvement Capabilities of Large Language Models](https://arxiv.org/abs/2412.02674)（Amazon／CMU／Harvard；把「生成→自我驗證→過濾蒸餾」形式化，以 generation-verification gap 為核心量；相對 gap 隨預訓練 FLOPs 單調上升、小模型無法自我改進、事實問答與小模型數獨無 gap、迭代 2–3 輪即因多樣性下降而飽和、多種驗證 AND 組合可擴大 gap）
+   - [Nesterov Policy Optimization](https://arxiv.org/abs/2612.41057)（Microsoft Research；off-policy LLM RL：PMD 目標改成最小化 behavior policy 下的殘差變異數（免 importance ratio），anchor 用慢速平均＋Nesterov lookahead（β=0.99、α=0.9）；Qwen3.6-35B-A3B 非同步＋FP4 rollout，Countdown 68.16→83.98、Agentic 63.15→85.81，ΔPPL 維持 ±0.05；單次 run、沒比固定 π₀ 或純 EMA anchor）
 
 3. Diffusion、Flow Matching 與生成模型
    - [Interpreting and Improving Diffusion Models from an Optimization Perspective](https://arxiv.org/abs/2306.04848)
