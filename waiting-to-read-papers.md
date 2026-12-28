@@ -156,6 +156,7 @@
    - [Transformers Linearly Represent Highly Structured World Models](https://arxiv.org/abs/2605.18847)（LaBRI／Bordeaux；CSP 逐句監督相關：Sudoku solver 軌跡訓練的 transformer 以行／列／宮線性表徵盤面，最後層 MLP 有 91 個 naked-single 神經元）
    - [Causal Language Modeling Can Elicit Search and Reasoning Capabilities on Logic Puzzles](https://arxiv.org/abs/2409.10502)（UT Austin／Google；CSP 逐句監督相關：solver 順序訓練 42M 模型解 Sudoku／Zebra；候選集合比對是讀 logits，不是隱藏層 probe）
    - [Local Causal Attribution of Chain-of-Thought Reasoning（AttriCoT）](https://arxiv.org/abs/2606.21821)（IBM Research，ICML 2026 MechInterp Workshop；CSP 逐句監督相關：刪除介入＋線性 SCM 的 CoT 步驟歸因矩陣，無 ground truth 驗證）
+   - [Geometry-Aware Similarity Metrics for Neural Representations on Riemannian and Statistical Manifolds（MSA）](https://arxiv.org/abs/2603.28764)（ENS／PSL，NeurIPS 2026 Oral；用 pullback metric＋spectral ratio 比較表徵內在幾何，分得出 rich／lazy、RNN／SSM；共形不變、需白箱 Jacobian）
 
 6. JEPA 與表徵學習
    - [LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures](https://arxiv.org/abs/2509.14252)
