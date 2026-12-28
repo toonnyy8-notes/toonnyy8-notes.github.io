@@ -99,6 +99,7 @@
    - [Smoothing the Score Function to Enhance Generalization in Diffusion Models](https://arxiv.org/abs/2601.19285)（UW–Madison，CVPR 2026；empirical score 是尖銳 softmax 加權→單點主導而記憶化；提出 noise unconditioning 與 temperature smoothing；CIFAR-10 FID 6.49→7.33（uncond）→≥7.97（加溫度），泛化以最近鄰圖示範）
    - [Branching Flows: Discrete, Continuous, and Manifold Flow Matching with Splits and Deletions](https://arxiv.org/abs/2511.09465)（Karolinska Institutet，Murrell 組；[code](https://github.com/MurrellGroup/BranchingFlows.jl)；元素沿二元樹森林演化、以學到的速率分裂與刪除，生成時可控制元素數量；可接離散／連續／流形與混合空間的 flow matching，實驗含小分子、抗體序列、蛋白質骨架）
    - [ActionMeshV2: Self-Supervised 3D Shape Factorization for Long 4D Generation](https://arxiv.org/abs/2612.29558)（Meta／UCL；[project](https://actionmeshv2.rsabathier.com/)、[code](https://github.com/facebookresearch/ActionMeshV2)；video-to-4D：VecSet latent 拆成固定 identity＋128 個變形節點，只生成節點軌跡，mesh／3DGS 共用一個 motion 模型，長序列不漂移、比 ActionMesh 快 11×）
+   - [Memor: Scaling Flexible Memory Decoding for Spatial Intelligence](https://arxiv.org/abs/2612.38632)（Meta／CMU；[project](https://facebookresearch.github.io/memor/)、[code](https://github.com/facebookresearch/memor)；只用 pose／幾何預訓練 6B memory backbone，離線／線上共用權重，凍結後以 query decoder 做 4D 追蹤、3D grounding、導航、NVS；資料為內部）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
