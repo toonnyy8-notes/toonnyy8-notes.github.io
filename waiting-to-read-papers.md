@@ -235,6 +235,7 @@
    - [Dory1.0-4B: A Looped Normalized-GPT](https://arxiv.org/abs/2611.03998)（NVIDIA；[weights](https://huggingface.co/collections/nvidia/nemotron-labs-dory)；nGPT 骨幹 16+40 共享+16 層、SWA／full attention，NVFP4 預訓練、難度感知 loop curriculum RLVR；12 項平均 k=1/2/4 = 35.17/39.67/40.60，但被 AA-Omniscience non-hallucination 拉高）
    - [Nemotron-Labs Dory2.0 4B: A Looped Language Model That Teaches Itself](https://research.nvidia.com/labs/nemotron/dory2.0/)（NVIDIA 部落格 2026-12-22；[weights](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16)；GDP＋attention 混合、ELR 配方＋depth distillation（k+1 圈教 k 圈的 on-policy 蒸餾）；13 項平均 1 圈 43.3→4 圈 58.6，自推測解碼 1.78×）
    - [ConvNets Beat Transformers in Parameter-Matched Looped Vision Models（Looped ConvNeXt）](https://arxiv.org/abs/2612.37755)（JHU；[project](https://looped-convnext.github.io/)；ConvNeXt V2 逐 stage 選 block 數與圈數，11.87M 4 圈 ImageNet 81.53% vs. looped ViT-5 79.50%；生成同 grid 時 SiT 略勝，優勢來自 hourglass）
+   - [Breaking the KV Cache Bottleneck in Looped Transformers with Shared Token Latents（TALA）](https://arxiv.org/abs/2611.39694)（復旦／上海 AI Lab；[project](https://ddshif.github.io/TALA/)、[code](https://github.com/ddshif/TALA)；Looped Transformer 的 KV 拆成從 token embedding 投影、全層全 loop 共用的 Base＋每次執行的小 Stage，對 vanilla-LT 壓縮 12×，同 cache 下 NLL／RULER 優於 LT-MLA，非 loop 模型也適用）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
