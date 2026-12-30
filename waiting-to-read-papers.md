@@ -102,6 +102,7 @@
    - [ActionMeshV2: Self-Supervised 3D Shape Factorization for Long 4D Generation](https://arxiv.org/abs/2612.29558)（Meta／UCL；[project](https://actionmeshv2.rsabathier.com/)、[code](https://github.com/facebookresearch/ActionMeshV2)；video-to-4D：VecSet latent 拆成固定 identity＋128 個變形節點，只生成節點軌跡，mesh／3DGS 共用一個 motion 模型，長序列不漂移、比 ActionMesh 快 11×）
    - [Memor: Scaling Flexible Memory Decoding for Spatial Intelligence](https://arxiv.org/abs/2612.38632)（Meta／CMU；[project](https://facebookresearch.github.io/memor/)、[code](https://github.com/facebookresearch/memor)；只用 pose／幾何預訓練 6B memory backbone，離線／線上共用權重，凍結後以 query decoder 做 4D 追蹤、3D grounding、導航、NVS；資料為內部）
    - [ReDiverse: Restoring Diversity in Distilled Image and Video Generators by Probing Activations](https://arxiv.org/abs/2611.18550)（UIUC／fal／JHU，ICLR 2027；[project](https://rediverse-distillation.github.io/rediverse-distillation/)、[code](https://github.com/H-furkan/rediverse)；少步蒸餾學生在某中間 block 保留總變異量但方向數（participation ratio）塌縮；第一步在該層用 LoRA 回歸 teacher 激活（FT）或沿 teacher PCA 方向加擾動（TF）找回多樣性，SDXL／SD3／Wan 2.1／MiniMax-H3）
+   - [FLiTo: Fast High-Fidelity 3D Generation via Image Supervision](https://arxiv.org/abs/2612.29504)（Apple／UCR；[code](https://github.com/apple-aiml-research/ml-flito)；以變分下界把 LiTo 蒸餾成 1／4 步：輸入視角重建＋DMD KL，再加 Fréchet 特徵匹配、HPSv3 成對偏好、CLIP 語意一致等 2D reward；1 步新視角 FID 13.1 vs MDT-dist 24.9，B200 67.5 ms、M5 Max 2.4 s）
 
 4. Diffusion Language Models（dLLM）
    - [DiffCoT: Diffusion-styled Chain-of-Thought Reasoning in LLMs](https://arxiv.org/abs/2601.03559)
