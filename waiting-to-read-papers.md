@@ -14,7 +14,7 @@
    - [Test-Time Training Done Right](https://arxiv.org/abs/2505.23884)
    - [Self-Adapting Language Models](https://arxiv.org/abs/2506.10943)
    - [Introducing Nested Learning: A new ML paradigm for continual learning](https://research.google/blog/introducing-nested-learning-a-new-ml-paradigm-for-continual-learning/)（Google Research）
-   - [Self-Distillation Enables Continual Learning](https://arxiv.org/abs/2601.19897)
+   - [Self-Distillation Enables Continual Learning](https://arxiv.org/abs/2601.19897)（SDFT；MIT／ETH；同一模型帶專家示範當 teacher、不帶的當 student，在 student 自己 rollout 上做 on-policy distillation（EMA teacher）；Qwen2.5-7B 三個技能任務新任務都高於 SFT 且舊能力幾乎不掉（65.4 vs base 65.5），知識注入 strict 89 vs SFT 80，可依序累積技能；3B 時反而輸 SFT，成本約 2.5× FLOPs）
    - [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://arxiv.org/abs/2601.07372)（頻道內貼的是 [Google 分享連結](https://share.google/MVDHEYQYg2FKjGFeH)）
    - [Rethinking Memory as Continuously Evolving Connectivity](https://arxiv.org/abs/2605.28773)
    - [MemTrain: Self-Supervised Context Memory Training](https://arxiv.org/abs/2606.03197)
