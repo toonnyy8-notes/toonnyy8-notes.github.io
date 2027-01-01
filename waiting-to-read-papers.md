@@ -249,6 +249,7 @@
    - [ReDAPT: Recurrent Depth Adaptation for Large Reasoning Models](https://arxiv.org/abs/2612.44397)（MIT／NVIDIA；[code](https://github.com/jet-ai-projects/ReDAPT)；把已 post-train 的推理模型以 LoopRes 改成中間層跑 3 圈，先 SFT 學會用 loop、再做 DOPD on-policy 蒸餾；6 個模型（Qwen3 1.7B–30B-A3B、OLMo 3、Ministral 3）全部勝過同 recipe 的非 loop 版，Qwen3-8B AIME26 86.4，每 token 層計算量約 2×）
    - [R-DiT: Recursive Diffusion Transformers](https://arxiv.org/abs/2612.48479)（KAIST；[code](https://github.com/cosmosjhj/R-DiT)；在每個 denoising step 內重複跑共享 DiT block，2D (t,r) 條件＋gated residual modulation＋後段加重的 time-adaptive 圈數；R̄=4（186M）FID 2.55 近 L=28（674M）2.47，但 FLOPs 相同、latency 略慢；1 block 43M FID 2.25、3 block 1.65）
    - [CliffordNet: All You Need is Geometric Algebra](https://arxiv.org/abs/2601.06793)（Zhongping Ji；[code](https://github.com/ParaMind2025/CAN)；以 Clifford 幾何積（inner＋wedge）經 channel 循環位移（sparse rolling）做 token 交互的 isotropic 無 FFN 視覺 backbone；僅 CIFAR-100：Nano 1.4M 77.82、Lite 2.6M 79.05、8.6M 82.46（inner only），未報 FLOPs、baseline 偏舊）
+   - [Scaling Predictive Coding to Large Language Models](https://arxiv.org/abs/2612.49276)（Relational Intelligence／TU Wien；[code](https://github.com/rel-int/ScalingPCtoLLMs)；小 nudge 下 PC-EP 推論＝線性系統，以 gain 設定 equilibrated precisions 把條件數壓到 ≤L² 量級、heavy ball 使步數隨深度線性；TanPC／∆PC 把位移與 activity 分開存，避免 fp32 rounding；Qwen3-0.6B 1B tokens PPL 26.49／26.69 vs BP 26.38，但 GPU 上 FLOPs 34–59×、時間 12–23×）
 
 10. Agent、Context Engineering 與 LLM 應用
     - [A Systematic Survey of Prompt Engineering in Large Language Models: Techniques and Applications](https://arxiv.org/abs/2402.07927)
