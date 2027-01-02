@@ -271,6 +271,7 @@
     - [VERSE: Verified Self-Evolving Optimizer for Agent Harnesses](https://arxiv.org/abs/2610.02616)（MIT／Amazon；harness optimizer 也演化自己的 prompt／skill／tool／hook／notes，但先提供執行驗證工具（verification／replay／perturbation）、trace minimization 和 training audit；沒有驗證時自我演化反而變差；SWE-rebench 上四個重新實作的 host 都被改善，最佳 42.3%（ID）／37.7%（OOD）；主表每格只跑一次演化）
     - [GEPA-Curator: Curated Learning for Self Improving Agents](https://arxiv.org/abs/2610.37651)（UC Berkeley／ICSI／LBNL／Furiosa AI／KAIST；在 GEPA 外包一個 Curator agent，依每題歷史跳過雜訊題（穩定成功、外部因素失敗、judge 不一致），並挑可信的過去成功軌跡給 Reflector 對照；WebArena Overall 78.7→82.1（Gemini）／79.5→84.5（Opus），AppWorld Test-C 27.8→46.2；std 為重複評估、優化各只跑一次）
     - [Looped-RSI: When the Consolidated Whole is Greater Than The Sum of Its Parts](https://arxiv.org/abs/2612.47265)（KAUST／Schmidhuber；在 HyperAgent 式分支 RSI 上每 15 次 expansion 做 population-level consolidation：以全族群證據（含 0 分 node）合成新 task agent，另依 children 表現合成 improver；MiniHack 41.7 vs 4.2%、BabyAI 100 vs 84%，全 0 分族群也能拼出 80% agent；各設定單一軌跡）
+    - [Harness-Zero: Harness Distillation via Agent-as-Harness](https://arxiv.org/abs/2609.24974)（北大／Google／HKUST；[code](https://github.com/metaevo-ai/harness-zero)；把演化出的專用 harness h⋆ 改寫成 reviewer 用的 reference harness K，由 GPT-5.6 Sol 在最小 bash harness 下逐步審查／改寫 student 提案再 SFT；Qwen3.5-9B 三領域平均 23.3→44.3（單領域模型），超過帶 h⋆ 的 41.7，但三領域合訓只有 35.8）
 
 11. 教材
     - [Pen and Paper Exercises in Machine Learning](https://arxiv.org/abs/2206.13446)
